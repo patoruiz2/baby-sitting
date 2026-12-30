@@ -1,0 +1,143 @@
+// @vitest-environment jsdom
+import "fake-indexeddb/auto";
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { generarUuid } from "../platform/ids";
+import type { Servidor } from "../platform/servidor";
+import { crearServidorFalso } from "../platform/servidor-falso";
+import { App } from "./app";
+import { crearServicios } from "./servicios";
+
+const alta = {
+  email: "ana@example.com",
+  contrasena: "una-clave-larga",
+  nombreCuidador: "Ana",
+  nombreBebe: "Luli",
+  fechaNacimiento: "2026-10-05",
+  zonaHoraria: "America/Argentina/Buenos_Aires",
+};
+
+let servidor: ReturnType<typeof crearServidorFalso>;
+let base: string;
+
+function servicios(conexion: Servidor = servidor.conectar()) {
+  return crearServicios({
+    servidor: conexion,
+    reloj: { ahora: () => new Date("2026-12-31T01:30:00Z") },
+    generarId: generarUuid,
+    zonaHorariaDispositivo: "Asia/Tokyo",
+    nombreBase: base,
+  });
+}
+
+function abrirApp(conexion?: Servidor, ruta = "/") {
+  render(
+    <MemoryRouter initialEntries={[ruta]}>
+      <App servicios={servicios(conexion)} />
+    </MemoryRouter>,
+  );
+  return userEvent.setup();
+}
+
+beforeEach(() => {
+  servidor = crearServidorFalso();
+  base = generarUuid();
+});
+afterEach(cleanup);
+
+describe("primer uso", () => {
+  it("crea el hogar y llega a Hoy con la fecha y hora del hogar", async () => {
+    const u = abrirApp();
+    await u.type(await screen.findByLabelText("Email"), alta.email);
+    await u.type(screen.getByLabelText("Contraseña"), alta.contrasena);
+    await u.type(screen.getByLabelText("Tu nombre"), "Ana");
+    await u.type(screen.getByLabelText("Nombre o apodo del bebé"), "Luli");
+    await u.type(screen.getByLabelText("Fecha de nacimiento"), "2026-10-05");
+    const zona = screen.getByLabelText<HTMLSelectElement>("Zona horaria del hogar");
+    expect(zona.value).toBe("Asia/Tokyo");
+    await u.selectOptions(zona, "America/Buenos_Aires");
+    expect(screen.queryByLabelText(/sexo|peso|talla|obra social|pediatra/i)).toBeNull();
+
+    await u.click(screen.getByRole("button", { name: "Crear hogar" }));
+
+    const cabecera = within(await screen.findByRole("banner"));
+    expect(cabecera.getByRole("heading", { name: "Luli" })).toBeTruthy();
+    expect(cabecera.getByText(/miércoles,? 30 de diciembre/i)).toBeTruthy();
+    expect(cabecera.getByText("22:30")).toBeTruthy();
+  });
+});
+
+describe("acceso", () => {
+  beforeEach(async () => {
+    const otraBase = base;
+    base = generarUuid();
+    await servicios().hogar.fundarHogar(alta);
+    base = otraBase;
+  });
+
+  it("ingresa con la cuenta existente y avisa si la contraseña es incorrecta", async () => {
+    const u = abrirApp();
+    await u.type(await screen.findByLabelText("Email"), alta.email);
+    await u.type(screen.getByLabelText("Contraseña"), "incorrecta");
+    await u.click(screen.getByRole("button", { name: "Ingresar" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/no coinciden/);
+
+    await u.clear(screen.getByLabelText("Contraseña"));
+    await u.type(screen.getByLabelText("Contraseña"), alta.contrasena);
+    await u.click(screen.getByRole("button", { name: "Ingresar" }));
+    expect(await screen.findByRole("heading", { name: "Luli" })).toBeTruthy();
+  });
+
+  it("recupera la contraseña desde el enlace del email", async () => {
+    let u = abrirApp();
+    await u.click(await screen.findByRole("button", { name: "Olvidé mi contraseña" }));
+    await u.type(screen.getByLabelText("Email"), alta.email);
+    await u.click(screen.getByRole("button", { name: "Enviar enlace" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/te enviamos un enlace/);
+    cleanup();
+
+    u = abrirApp(undefined, `/recuperar-contrasena?token_hash=${servidor.tokenEnviadoA(alta.email)}`);
+    await u.type(await screen.findByLabelText("Contraseña nueva"), "otra-clave-larga");
+    await u.click(screen.getByRole("button", { name: "Guardar y entrar" }));
+    expect(await screen.findByRole("heading", { name: "Luli" })).toBeTruthy();
+  });
+
+  it("ofrece pedir otro enlace si el de recuperación venció", async () => {
+    const u = abrirApp(undefined, "/recuperar-contrasena?token_hash=vencido");
+    await u.type(await screen.findByLabelText("Contraseña nueva"), "otra-clave-larga");
+    await u.click(screen.getByRole("button", { name: "Guardar y entrar" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/venció/);
+    await u.click(screen.getByRole("button", { name: "Pedir otro enlace" }));
+    expect(screen.getByRole("button", { name: "Enviar enlace" })).toBeTruthy();
+  });
+
+  it("reabre Hoy sin red con los datos guardados", async () => {
+    await servicios().hogar.ingresar(alta);
+    servidor.desconectar();
+    abrirApp();
+    expect(await screen.findByRole("heading", { name: "Luli" })).toBeTruthy();
+  });
+
+  it("permite reintentar cuando se abre sin red y sin datos", async () => {
+    servidor.desconectar();
+    const u = abrirApp();
+    expect((await screen.findByRole("alert")).textContent).toMatch(/No hay conexión/);
+    servidor.reconectar();
+    await u.click(screen.getByRole("button", { name: "Reintentar" }));
+    expect(await screen.findByRole("button", { name: "Ingresar" })).toBeTruthy();
+  });
+
+  it("navega desde Hoy a las secciones principales", async () => {
+    await servicios().hogar.ingresar(alta);
+    const u = abrirApp();
+    const nav = within(await screen.findByRole("navigation", { name: "Principal" }));
+    for (const seccion of ["Rutina", "Turnos", "Tareas", "Información útil", "Ajustes"]) {
+      await u.click(nav.getByRole("link", { name: seccion }));
+      expect(screen.getByRole("heading", { level: 1, name: seccion })).toBeTruthy();
+    }
+    await u.click(nav.getByRole("link", { name: "Hoy" }));
+    expect(screen.getByRole("heading", { name: "Luli" })).toBeTruthy();
+  });
+});

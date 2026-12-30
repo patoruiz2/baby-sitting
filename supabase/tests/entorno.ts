@@ -1,0 +1,86 @@
+import { execSync } from "node:child_process";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { PedidoAlta } from "../../src/platform/servidor";
+import { crearServidorSupabase } from "../../src/platform/servidor-supabase";
+
+function leerEstadoLocal(): Record<string, string> {
+  const salida = execSync("supabase status -o env", { encoding: "utf8", stdio: "pipe" });
+  return Object.fromEntries(
+    [...salida.matchAll(/^(\w+)="?([^"\r\n]*)"?$/gm)].map((m) => [m[1]!, m[2]!]),
+  );
+}
+
+const estado = leerEstadoLocal();
+export const url = estado.API_URL!;
+export const clavePublica = estado.PUBLISHABLE_KEY!;
+const mailpit = estado.MAILPIT_URL!;
+
+// Estas pruebas borran todos los datos: nunca deben correr contra un proyecto remoto.
+if (!["127.0.0.1", "localhost"].includes(new URL(url).hostname)) {
+  throw new Error("Las pruebas de servidor solo corren contra Supabase local.");
+}
+
+const opciones = { auth: { persistSession: false, autoRefreshToken: false } };
+export const admin = createClient(url, estado.SECRET_KEY!, opciones);
+export const clienteAnonimo = () => createClient(url, clavePublica, opciones);
+
+export const servidorReal = () =>
+  crearServidorSupabase({ url, clavePublica, origen: "http://localhost:5173", persistirSesion: false });
+
+export function pedidoAlta(cambios: Partial<PedidoAlta> = {}): PedidoAlta {
+  return {
+    email: "ana@example.com",
+    contrasena: "una-clave-larga",
+    hogarId: crypto.randomUUID(),
+    membresiaId: crypto.randomUUID(),
+    bebeId: crypto.randomUUID(),
+    nombreCuidador: "Ana",
+    nombreBebe: "Luli",
+    fechaNacimiento: "2026-10-05",
+    zonaHoraria: "America/Buenos_Aires",
+    ...cambios,
+  };
+}
+
+export async function vaciarServidor() {
+  const { error } = await admin.from("hogares").delete().not("id", "is", null);
+  if (error) throw error;
+  const { data } = await admin.auth.admin.listUsers({ perPage: 1000 });
+  await Promise.all(data.users.map((u) => admin.auth.admin.deleteUser(u.id)));
+  await fetch(`${mailpit}/api/v1/messages`, { method: "DELETE" });
+}
+
+export async function cantidadDeCuentas() {
+  const { data, error } = await admin.auth.admin.listUsers();
+  if (error) throw error;
+  return data.users.length;
+}
+
+export async function clienteCon(email: string, password: string): Promise<SupabaseClient> {
+  const cliente = clienteAnonimo();
+  const { error } = await cliente.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+  return cliente;
+}
+
+export async function crearCuenta(email: string) {
+  const password = "otra-clave-larga";
+  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+  if (error) throw error;
+  return { id: data.user.id, cliente: await clienteCon(email, password) };
+}
+
+export async function tokenDeRecuperacion(email: string): Promise<string> {
+  for (let i = 0; i < 40; i++) {
+    const lista = await (await fetch(`${mailpit}/api/v1/search?query=to:${email}`)).json();
+    const id = lista.messages?.[0]?.ID;
+    if (id) {
+      const mensaje = await (await fetch(`${mailpit}/api/v1/message/${id}`)).json();
+      const token = /\/recuperar-contrasena\?token_hash=([\w-]+)/.exec(mensaje.HTML)?.[1];
+      if (!token) throw new Error("El email no trae el enlace de recuperación.");
+      return token;
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error("No llegó el email de recuperación.");
+}
