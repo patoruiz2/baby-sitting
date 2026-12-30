@@ -1,26 +1,26 @@
 import { Aviso } from "../../../shared/ui/aviso";
 import { Boton } from "../../../shared/ui/boton";
 import { Campo } from "../../../shared/ui/campo";
-import type { useAcceso } from "../hooks/use-acceso";
+import type { Acceso } from "../hooks/use-acceso";
 import { useEnvio } from "../hooks/use-envio";
 
 export function FormularioNuevaContrasena({
   acceso,
   token,
 }: {
-  acceso: ReturnType<typeof useAcceso>;
+  acceso: Acceso;
   token: string;
 }) {
-  const { enviar, enviando, error, errorDe, errorGeneral } = useEnvio((d) =>
-    acceso.restablecerContrasena(token, d("contrasena")),
+  const { formulario, enviando, codigoError, errorDe, errorGeneral } = useEnvio((valor) =>
+    acceso.restablecerContrasena(token, valor("contrasena")),
   );
-  const vencido = !token || error?.codigo === "enlace-invalido";
+  const vencido = codigoError === "enlace-invalido";
   return (
-    <form onSubmit={enviar} noValidate className="flex flex-col gap-4">
+    <form {...formulario}>
       <h1 className="text-2xl font-semibold">Elegí una contraseña nueva</h1>
       {vencido ? (
         <>
-          <Aviso>{errorGeneral ?? "El enlace está incompleto. Pedí uno nuevo."}</Aviso>
+          <Aviso>{errorGeneral}</Aviso>
           <Boton onClick={acceso.irARecuperacion}>Pedir otro enlace</Boton>
         </>
       ) : (

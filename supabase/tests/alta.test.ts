@@ -68,6 +68,7 @@ describe("alta única", () => {
   it.each([
     { zonaHoraria: "Marte/Olympus" },
     { fechaNacimiento: "2999-01-01" },
+    { fechaNacimiento: "2026-02-30" },
     { nombreBebe: " " },
     { contrasena: "corta" },
     { bebeId: "no-es-uuid" },

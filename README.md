@@ -4,7 +4,14 @@ PWA para que dos cuidadores de un bebé compartan el cuidado: registrar eventos 
 
 **Estado:** base de la app. Alta única del hogar, ingreso, recuperación de contraseña y vista «Hoy» vacía que abre sin red.
 
-El vocabulario del dominio está en [GLOSSARY.md](GLOSSARY.md). El spec y el mapa de decisiones son la referencia canónica y se guardan fuera del repo.
+El vocabulario del dominio está en [GLOSSARY.md](GLOSSARY.md).
+
+Las referencias canónicas se guardan solo en local, fuera de git:
+
+- Spec v1: `.scratch/cuidado-bebe/spec.md`
+- Mapa de decisiones: `.scratch/cuidado-bebe/map.md`
+
+Si algo no está ahí o en el spec, no está decidido.
 
 ## Desarrollo local
 

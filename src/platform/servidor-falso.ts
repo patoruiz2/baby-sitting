@@ -18,6 +18,7 @@ export function crearServidorFalso() {
   const enviados = new Map<string, string>();
   let envios = 0;
   let enLinea = true;
+  let cortarTrasAlta = false;
 
   function conectar(): Servidor {
     let sesion: Sesion | null = null;
@@ -37,6 +38,7 @@ export function crearServidorFalso() {
               id: p.hogarId,
               zona_horaria: p.zonaHoraria,
               administrador_id: usuarioId,
+              version_contenido: 0,
               eliminado_en: null,
               ...meta(1),
             },
@@ -63,6 +65,10 @@ export function crearServidorFalso() {
             },
           ],
         };
+        if (cortarTrasAlta) {
+          cortarTrasAlta = false;
+          enLinea = false;
+        }
       },
       async ingresar({ email, contrasena }) {
         const cuenta = cuentas.get(email);
@@ -82,6 +88,7 @@ export function crearServidorFalso() {
         const email = [...enviados].find(([, t]) => t === token)?.[0];
         const cuenta = email && cuentas.get(email);
         if (!email || !cuenta) throw new ErrorServidor("enlace-invalido");
+        if (cuenta.contrasena === contrasena) throw new ErrorServidor("contrasena-repetida");
         enviados.delete(email);
         cuenta.contrasena = contrasena;
         sesion = { usuarioId: cuenta.usuarioId };
@@ -107,6 +114,7 @@ export function crearServidorFalso() {
     conectar,
     tokenEnviadoA: (email: string) => enviados.get(email),
     desconectar: () => void (enLinea = false),
+    cortarDespuesDelAlta: () => void (cortarTrasAlta = true),
     reconectar: () => void (enLinea = true),
   };
 }

@@ -115,12 +115,24 @@ language sql stable security definer set search_path = '' as $$
   select not exists (select 1 from public.hogares);
 $$;
 
+-- La Edge Function la consulta antes de crear la cuenta para distinguir
+-- datos inválidos de una falla del servidor.
+create function public.alta_valida(zona text, nacimiento text) returns boolean
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not privado.es_zona_horaria(zona) or nacimiento is null then
+    return false;
+  end if;
+  return nacimiento::date <= (now() at time zone zona)::date;
+exception when data_exception then
+  return false;
+end $$;
+
 create function privado.fundar_hogar() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare
   alta jsonb := new.raw_app_meta_data -> 'alta_hogar';
   zona text := alta ->> 'zona_horaria';
-  nacimiento date;
 begin
   new.raw_app_meta_data := new.raw_app_meta_data - 'alta_hogar';
 
@@ -128,12 +140,8 @@ begin
   if not public.alta_disponible() then
     raise exception 'alta_cerrada';
   end if;
-  if not privado.es_zona_horaria(zona) then
-    raise exception 'zona_horaria_invalida';
-  end if;
-  nacimiento := (alta ->> 'fecha_nacimiento')::date;
-  if nacimiento > (now() at time zone zona)::date then
-    raise exception 'fecha_nacimiento_futura';
+  if not public.alta_valida(zona, alta ->> 'fecha_nacimiento') then
+    raise exception 'alta_invalida';
   end if;
 
   insert into public.hogares (id, zona_horaria, administrador_id)
@@ -143,7 +151,7 @@ begin
           btrim(alta ->> 'nombre_cuidador'), 'administrador', 'activo');
   insert into public.bebes (id, hogar_id, nombre, fecha_nacimiento)
   values ((alta ->> 'bebe_id')::uuid, (alta ->> 'hogar_id')::uuid,
-          btrim(alta ->> 'nombre_bebe'), nacimiento);
+          btrim(alta ->> 'nombre_bebe'), (alta ->> 'fecha_nacimiento')::date);
   return new;
 end $$;
 revoke all on function privado.fundar_hogar() from public;
@@ -183,5 +191,7 @@ end $$;
 
 revoke all on function public.alta_disponible() from public, anon, authenticated;
 revoke all on function public.pull_hogar() from public, anon, authenticated;
+revoke all on function public.alta_valida(text, text) from public, anon, authenticated;
 grant execute on function public.alta_disponible() to service_role;
+grant execute on function public.alta_valida(text, text) to service_role;
 grant execute on function public.pull_hogar() to authenticated;

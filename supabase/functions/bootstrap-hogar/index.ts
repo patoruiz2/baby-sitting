@@ -31,7 +31,7 @@ function leerPedido(cuerpo: unknown) {
   const c = cuerpo as Record<string, unknown>;
   const texto = (k: string) => (typeof c[k] === "string" ? (c[k] as string) : "");
   const email = texto("email").trim().toLowerCase();
-  const password = texto("contrasena");
+  const contrasena = texto("contrasena");
   const alta = {
     hogar_id: texto("hogarId"),
     membresia_id: texto("membresiaId"),
@@ -43,13 +43,13 @@ function leerPedido(cuerpo: unknown) {
   };
   const valido =
     email.length <= 254 &&
-    password.length >= 8 &&
+    contrasena.length >= 8 &&
     [alta.hogar_id, alta.membresia_id, alta.bebe_id].every((id) => UUID.test(id)) &&
     [alta.nombre_cuidador, alta.nombre_bebe].every((n) => n.length > 0 && n.length <= 80) &&
     /^\d{4}-\d{2}-\d{2}$/.test(alta.fecha_nacimiento) &&
     alta.zona_horaria.length > 0 &&
     alta.zona_horaria.length <= 64;
-  return valido ? { email, password, alta } : null;
+  return valido ? { email, contrasena, alta } : null;
 }
 
 Deno.serve(async (req) => {
@@ -63,16 +63,23 @@ Deno.serve(async (req) => {
     const pedido = leerPedido(await req.json().catch(() => null));
     if (!pedido) return responder({ error: "datos_invalidos" }, 400);
 
+    const validacion = await admin.rpc("alta_valida", {
+      zona: pedido.alta.zona_horaria,
+      nacimiento: pedido.alta.fecha_nacimiento,
+    });
+    if (validacion.error) throw new Error(`alta_valida: ${validacion.error.code}`);
+    if (validacion.data !== true) return responder({ error: "datos_invalidos" }, 400);
+
     // El trigger `fundar_hogar` crea el hogar en la misma transacción que la cuenta.
     const { data, error } = await admin.auth.admin.createUser({
       email: pedido.email,
-      password: pedido.password,
+      password: pedido.contrasena,
       email_confirm: true,
       app_metadata: { alta_hogar: pedido.alta },
     });
     if (error) {
       if (!(await altaDisponible())) return responder({ error: "alta_cerrada" }, 409);
-      if ((error.status ?? 500) < 500 || error.code === "unexpected_failure" || error.status === 500) {
+      if (error.status === 400 || error.status === 422) {
         console.warn("bootstrap-hogar rechazado", error.code ?? error.status);
         return responder({ error: "datos_invalidos" }, 400);
       }

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { mensajeDeError } from "../application/errores";
 import {
-  mensajeDeError,
   type Credenciales,
   type DatosAlta,
   type EstadoAcceso,
@@ -24,6 +24,8 @@ export function useModuloHogar(): ModuloHogar {
   if (!modulo) throw new Error("Falta AccesoHogar");
   return modulo;
 }
+
+export type Acceso = ReturnType<typeof useAcceso>;
 
 export function useAcceso(modulo: ModuloHogar, tokenRecuperacion: string | null) {
   const [vista, setVista] = useState<VistaAcceso>(
@@ -57,7 +59,7 @@ export function useAcceso(modulo: ModuloHogar, tokenRecuperacion: string | null)
     irARecuperacion: () => setVista({ tipo: "recuperacion" }),
     fundarHogar: async (datos: DatosAlta) => entrar(await modulo.fundarHogar(datos)),
     ingresar: async (c: Credenciales) => entrar(await modulo.ingresar(c)),
-    pedirRecuperacion: (email: string) => modulo.pedirRecuperacion(email),
+    pedirRecuperacion: modulo.pedirRecuperacion,
     restablecerContrasena: async (token: string, contrasena: string) =>
       entrar(await modulo.restablecerContrasena(token, contrasena)),
   };

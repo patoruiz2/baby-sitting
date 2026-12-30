@@ -27,8 +27,9 @@ function errorDeAuth(e: ErrorAuth, porDefecto: CodigoErrorServidor = "error-serv
       return new ErrorServidor("credenciales-invalidas");
     case "otp_expired":
       return new ErrorServidor("enlace-invalido");
-    case "weak_password":
     case "same_password":
+      return new ErrorServidor("contrasena-repetida");
+    case "weak_password":
     case "validation_failed":
       return new ErrorServidor("datos-invalidos");
     default:

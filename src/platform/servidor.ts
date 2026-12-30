@@ -12,6 +12,7 @@ export interface FilaHogar extends MetadatosSync {
   id: string;
   zona_horaria: string;
   administrador_id: string;
+  version_contenido: number;
   eliminado_en: string | null;
 }
 
@@ -63,6 +64,7 @@ export type CodigoErrorServidor =
   | "sin-conexion"
   | "alta-cerrada"
   | "datos-invalidos"
+  | "contrasena-repetida"
   | "credenciales-invalidas"
   | "enlace-invalido"
   | "sin-membresia"
@@ -88,6 +90,6 @@ export interface Servidor {
   pedirRecuperacion(email: string): Promise<void>;
   /** Consume el enlace de recuperación y fija la contraseña nueva. */
   restablecerContrasena(token: string, contrasena: string): Promise<Sesion>;
-  /** Sin cursor devuelve el estado completo del hogar. */
+  /** Devuelve el estado completo del hogar del cuidador con sesión. */
   pull(): Promise<RespuestaPull>;
 }

@@ -1,13 +1,15 @@
-import type { Hogar, RepositorioHogar } from "./repositorio-hogar";
+import { exigirHogar, hogarDeReplica, type ReplicaHogar, type RepositorioHogar } from "./repositorio-hogar";
 
 export function crearRepositorioHogarEnMemoria(): RepositorioHogar {
-  let guardado: Hogar | null = null;
+  let guardado: { replica: ReplicaHogar; usuarioId: string } | null = null;
   return {
     async leerHogar() {
-      return guardado && structuredClone(guardado);
+      return guardado && hogarDeReplica(guardado.replica, guardado.usuarioId);
     },
-    async guardarHogar(hogar) {
-      guardado = structuredClone(hogar);
+    async guardarReplica(replica, usuarioId) {
+      const hogar = exigirHogar(replica, usuarioId);
+      guardado = { replica: structuredClone(replica), usuarioId };
+      return hogar;
     },
   };
 }

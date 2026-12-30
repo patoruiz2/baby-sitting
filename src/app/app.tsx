@@ -1,15 +1,13 @@
 import { useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { AccesoHogar, CabeceraBebe } from "../features/hogar";
-import { RUTA_RECUPERACION } from "../platform/servidor";
 import { secciones, Shell } from "./shell";
 import type { Servicios } from "./servicios";
 
 export function App({ servicios }: { servicios: Servicios }) {
-  const { pathname, search } = useLocation();
-  const [token] = useState(() =>
-    pathname === RUTA_RECUPERACION ? new URLSearchParams(search).get("token_hash") : null,
-  );
+  const { search } = useLocation();
+  // Se acepta en cualquier ruta: Auth redirige a la raíz si el origen no está permitido.
+  const [token] = useState(() => new URLSearchParams(search).get("token_hash"));
 
   return (
     <AccesoHogar modulo={servicios.hogar} tokenRecuperacion={token}>

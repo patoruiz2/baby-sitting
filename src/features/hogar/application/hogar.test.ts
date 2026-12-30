@@ -53,6 +53,16 @@ describe("primer uso", () => {
 describe("acceso después del alta", () => {
   const credenciales = { email: alta.email, contrasena: alta.contrasena };
 
+  it("reintentar el alta termina el ingreso si la red se cortó después de crearla", async () => {
+    const servidor = crearServidorFalso();
+    const { hogar } = crearDispositivo(servidor);
+    servidor.cortarDespuesDelAlta();
+    await expect(hogar.fundarHogar(alta)).rejects.toMatchObject({ codigo: "sin-conexion" });
+
+    servidor.reconectar();
+    expect((await hogar.fundarHogar(alta)).bebe.nombre).toBe("Luli");
+  });
+
   it("cierra el alta y rechaza un segundo intento", async () => {
     const servidor = crearServidorFalso();
     const otro = crearDispositivo(servidor).hogar;
