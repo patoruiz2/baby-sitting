@@ -12,12 +12,9 @@ export interface Hogar {
   zonaHoraria: string; // IANA
 }
 
-export interface Bebe {
-  id: string;
-  hogarId: string;
-  nombre: string;
-  fechaNacimiento: FechaLocal;
-}
+// El bebé como entidad propia (alta por nombre y fecha de nacimiento) llega
+// con el onboarding (ticket 11); acá el bebé es solo el `bebeId` que cuelga
+// de las entidades ligadas a él.
 
 // ---------------------------------------------------------------- Evento
 
@@ -60,6 +57,8 @@ export interface Evento {
   ocurridoEn: string; // ISO UTC, precisión de minuto
   terminaEn: string | null; // solo intervalos (sueño, toma de pecho)
   datos: DatosEvento;
+  /** Versión de la forma de `datos` para su tipo/subtipo (spec: "con versión de forma"). */
+  datosVersion: number;
   nota: string | null; // máx. 500
   registradoPor: string;
   creadoEn: string;
@@ -67,6 +66,14 @@ export interface Evento {
   editadoPor: string | null;
   anuladoEn: string | null;
   anuladoPor: string | null;
+}
+
+/** Lo único de un evento que se puede corregir en el lugar (spec, Eventos). */
+export interface CambiosEvento {
+  ocurridoEn?: string;
+  terminaEn?: string | null;
+  datos?: DatosEvento;
+  nota?: string | null;
 }
 
 // ---------------------------------------------------------------- Rutina
@@ -83,9 +90,8 @@ export interface Rutina {
   eliminadaEn: string | null;
 }
 
-export interface Paso {
-  id: string;
-  rutinaId: string;
+/** Campos que definen qué se espera; compartidos por el paso de plantilla y su copia del día. */
+export interface CamposDelPaso {
   tipoEsperado: TipoEvento;
   subtipoEsperado: SubtipoEvento;
   horaLocal: HoraLocal;
@@ -94,29 +100,58 @@ export interface Paso {
   orden: number;
   tolerancia: ToleranciaMinutos;
   avisar: boolean;
+}
+
+export interface Paso extends CamposDelPaso {
+  id: string;
+  rutinaId: string;
   eliminadoEn: string | null;
 }
 
-export interface PasoDelDia {
+export interface PasoDelDia extends CamposDelPaso {
   id: string;
   hogarId: string;
   bebeId: string;
   fecha: FechaLocal;
-  /** Paso de plantilla de origen; null si lo agregó una excepción de fecha. */
+  /**
+   * Identidad del paso de plantilla de origen, o del paso agregado por una
+   * excepción de fecha (spec, `clave_origen`): nunca null.
+   */
   claveOrigen: string;
-  // snapshot de los campos del paso al materializar
-  tipoEsperado: TipoEvento;
-  subtipoEsperado: SubtipoEvento;
-  horaLocal: HoraLocal;
-  duraciónInformativaMin: number | null;
-  etiqueta: string | null;
-  orden: number;
-  tolerancia: ToleranciaMinutos;
-  avisar: boolean;
   eventoId: string | null;
   noOcurrioEn: string | null;
   noOcurrioPor: string | null;
   creadoEn: string;
+}
+
+/** Entrada para crear un paso de plantilla o uno agregado por una excepción de fecha. */
+export interface EntradaPaso {
+  tipoEsperado: TipoEvento;
+  subtipoEsperado?: SubtipoEvento;
+  horaLocal: HoraLocal;
+  duraciónInformativaMin?: number | null;
+  etiqueta?: string | null;
+  orden?: number;
+  tolerancia?: ToleranciaMinutos;
+  avisar?: boolean;
+}
+
+export interface PasoAgregadoExcepcion extends EntradaPaso { id: string }
+
+/**
+ * Ajuste de la rutina para un día puntual. Se guarda con identidad estable:
+ * guardar de nuevo para la misma (hogar, bebé, fecha) actualiza esta misma
+ * excepción en vez de crear otra.
+ */
+export interface ExcepcionDeFecha {
+  id: string;
+  hogarId: string;
+  bebeId: string;
+  fecha: FechaLocal;
+  saltarPasoIds: string[];
+  cambiosPorPaso: Record<string, { horaLocal?: HoraLocal; tolerancia?: ToleranciaMinutos }>;
+  pasosAgregados: PasoAgregadoExcepcion[];
+  rutinaAlternativaId: string | null;
 }
 
 export interface MarcadorDiaRutina {
@@ -201,6 +236,25 @@ export function validarDatosEvento(
   const d = datos as unknown as Record<string, unknown>;
   const falla = (msg: string) => { throw falloValidacion(msg); };
 
+  // Catálogo cerrado también en las claves: campos de más se rechazan, no se guardan.
+  const clavesPermitidas: Record<string, string[]> = {
+    "toma/pecho": ["lado"],
+    "toma/biberón": ["volumenMl", "contenido"],
+    "pañal/": ["contenido"],
+    "sueño/": ["lugar", "finEstimado"],
+    "salud/medicación": ["nombre", "dosis", "unidad", "vía"],
+    "salud/temperatura": ["valorC", "método"],
+    "salud/síntoma": ["descripción", "intensidad"],
+    "crecimiento/": ["pesoKg", "tallaCm", "perimetroCm"],
+    "nota/": ["texto", "categoría"],
+  };
+  const permitidas = clavesPermitidas[`${tipo}/${subtipo ?? ""}`];
+  if (permitidas) {
+    for (const clave of Object.keys(d)) {
+      if (!permitidas.includes(clave)) falla(`campo fuera del esquema de ${tipo}: ${clave}`);
+    }
+  }
+
   switch (tipo) {
     case "toma":
       if (subtipo === "pecho") {
@@ -224,6 +278,7 @@ export function validarDatosEvento(
         if (!esTextoNoVacio(d.nombre)) falla("la medicación lleva nombre");
         if (!(typeof d.dosis === "number" && Number.isFinite(d.dosis) && d.dosis > 0)) falla("la medicación lleva dosis > 0");
         if (!unoDe(d.unidad, ["mg", "ml", "gotas"] as const)) falla("unidad de medicación inválida");
+        if (d.vía !== undefined && !esTextoNoVacio(d.vía)) falla("la vía, si viene, es un texto no vacío");
       } else if (subtipo === "temperatura") {
         if (!esNumeroConUnDecimal(d.valorC)) falla("la temperatura lleva valor_c con un decimal");
         if (d.método !== undefined && !unoDe(d.método, ["axilar", "rectal", "ótico", "frontal"] as const)) falla("método de temperatura inválido");

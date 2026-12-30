@@ -1,24 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { crearAplicacion } from "../src/aplicacion/aplicacion.js";
 import { ErrorDominio } from "../src/dominio/errores.js";
+import { ambito as base, appConReloj } from "./helpers.js";
 
-const ZONA = "America/Argentina/Buenos_Aires";
-
-function appConReloj(ahoraIso: string) {
-  let n = 0;
-  return crearAplicacion({
-    reloj: { ahora: () => new Date(ahoraIso) },
-    generarId: () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`,
-  });
-}
-
-const base = {
-  hogarId: "hogar-1",
-  bebeId: "bebe-1",
-  zonaHoraria: ZONA,
-} as const;
-
-describe("Evento — registro", () => {
+describe("Evento — carga", () => {
   it("registra una toma de pecho firmada por quien la cargó, sin turno asociado", () => {
     const app = appConReloj("2026-01-15T12:00:00-03:00");
     const evento = app.registrarEvento({
@@ -34,6 +18,7 @@ describe("Evento — registro", () => {
     // precisión de minuto: se truncan los segundos
     expect(evento.ocurridoEn).toBe("2026-01-15T14:58:00.000Z");
     expect(evento.anuladoEn).toBeNull();
+    expect(evento.datosVersion).toBe(1);
     expect(evento.editadoEn).toBeNull();
     // el evento no guarda turno ni paso del día en su identidad
     expect("turnoId" in evento).toBe(false);
@@ -92,7 +77,7 @@ describe("Evento — registro", () => {
     expect(anterior.terminaEn).toBe("2026-01-15T17:30:00.000Z"); // 14:30 -03:00
     expect(anterior.datos).toMatchObject({ finEstimado: true });
     expect(segundo.terminaEn).toBeNull();
-    expect(app.sueñoAbierto("bebe-1")?.id).toBe(segundo.id);
+    expect(app.sueñoAbierto(base)?.id).toBe(segundo.id);
     expect(primero.terminaEn).toBeNull(); // no muta lo ya devuelto
   });
 
@@ -178,6 +163,64 @@ describe("Evento — registro", () => {
       app.registrarEvento({
         ...base, tipo: "crecimiento", ocurridoEn: "2026-01-15T11:00:00-03:00",
         datos: { pesoKg: -3 }, registradoPor: "c1",
+      }),
+    ).toThrowError(ErrorDominio);
+  });
+
+  it("deshacer una carga de sueño reabre el sueño anterior y limpia el fin estimado", () => {
+    const app = appConReloj("2026-01-15T15:00:00-03:00");
+    const primero = app.registrarEvento({
+      ...base, tipo: "sueño", ocurridoEn: "2026-01-15T13:00:00-03:00",
+      datos: { lugar: "cuna", finEstimado: false }, registradoPor: "c1",
+    });
+    const segundo = app.registrarEvento({
+      ...base, tipo: "sueño", ocurridoEn: "2026-01-15T14:30:00-03:00",
+      datos: { finEstimado: false }, registradoPor: "c1",
+    });
+    app.deshacerEvento({ eventoId: segundo.id, por: "c1" });
+    expect(app.listarEventos(base).map((e) => e.id)).toEqual([primero.id]);
+    const reabierto = app.sueñoAbierto(base);
+    expect(reabierto?.id).toBe(primero.id);
+    expect(reabierto?.terminaEn).toBeNull();
+    expect(reabierto?.datos).toMatchObject({ finEstimado: false, lugar: "cuna" });
+  });
+
+  it("corregir es atómico: si los datos nuevos son inválidos, la hora vieja queda intacta", () => {
+    const app = appConReloj("2026-01-15T12:00:00-03:00");
+    const evento = app.registrarEvento({
+      ...base, tipo: "toma", subtipo: "biberón", ocurridoEn: "2026-01-15T11:00:00-03:00",
+      datos: { volumenMl: 120, contenido: "fórmula" }, registradoPor: "c1",
+    });
+    expect(() =>
+      app.corregirEvento({
+        eventoId: evento.id, por: "c1",
+        cambios: {
+          ocurridoEn: "2026-01-15T10:00:00-03:00",
+          datos: { volumenMl: 0, contenido: "fórmula" },
+        },
+      }),
+    ).toThrowError(ErrorDominio);
+    const guardado = app.listarEventos(base)[0]!;
+    expect(guardado.ocurridoEn).toBe("2026-01-15T14:00:00.000Z"); // 11:00 -03:00, sin tocar
+    expect(guardado.editadoEn).toBeNull();
+  });
+
+  it("rechaza campos de datos fuera del esquema del tipo y una corrección que invierte el intervalo", () => {
+    const app = appConReloj("2026-01-15T12:00:00-03:00");
+    expect(() =>
+      app.registrarEvento({
+        ...base, tipo: "toma", subtipo: "pecho", ocurridoEn: "2026-01-15T11:00:00-03:00",
+        datos: { lado: "izq", volumenMl: 100 } as never, registradoPor: "c1",
+      }),
+    ).toThrowError(ErrorDominio);
+    const sueño = app.registrarEvento({
+      ...base, tipo: "sueño", ocurridoEn: "2026-01-15T10:00:00-03:00",
+      terminaEn: "2026-01-15T11:00:00-03:00", datos: { finEstimado: false }, registradoPor: "c1",
+    });
+    expect(() =>
+      app.corregirEvento({
+        eventoId: sueño.id, por: "c1",
+        cambios: { ocurridoEn: "2026-01-15T11:30:00-03:00" },
       }),
     ).toThrowError(ErrorDominio);
   });

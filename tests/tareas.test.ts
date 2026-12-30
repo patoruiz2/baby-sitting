@@ -1,16 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { crearAplicacion } from "../src/aplicacion/aplicacion.js";
 import { ErrorDominio } from "../src/dominio/errores.js";
-
-function appConReloj(ahoraIso: string) {
-  let n = 0;
-  const app = crearAplicacion({
-    reloj: { ahora: () => new Date(ahoraIso) },
-    generarId: () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`,
-  });
-  app.crearHogar({ id: "hogar-1", zonaHoraria: "America/Argentina/Buenos_Aires" });
-  return app;
-}
+import { appConReloj } from "./helpers.js";
 
 describe("Tarea", () => {
   it("sin fecha vive en la Bandeja; con fecha de hoy o vencida, en Para hoy", () => {
@@ -52,5 +42,8 @@ describe("Tarea", () => {
     expect(eliminada.eliminadoEn).not.toBeNull();
     expect(app.listarBandeja("hogar-1")).toHaveLength(0);
     expect(() => app.crearTarea({ hogarId: "hogar-1", titulo: "  " })).toThrowError(ErrorDominio);
+    // la nota de la tarea no tiene el tope de 500 del evento/turno
+    const larga = app.crearTarea({ hogarId: "hogar-1", titulo: "Lista larga", nota: "x".repeat(600) });
+    expect(larga.nota).toHaveLength(600);
   });
 });

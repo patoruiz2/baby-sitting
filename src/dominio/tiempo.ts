@@ -1,11 +1,10 @@
 import { falloValidacion } from "./errores.js";
+import type { DiaSemana } from "./modelo.js";
 
 /** Reloj inyectable: único lugar del que sale "ahora" (spec, Testing Decisions). */
 export interface Reloj {
   ahora(): Date;
 }
-
-export const relojDelSistema: Reloj = { ahora: () => new Date() };
 
 export type FechaLocal = string; // "AAAA-MM-DD"
 export type HoraLocal = string; // "HH:MM"
@@ -34,10 +33,10 @@ export function exigirHoraLocal(valor: string, campo = "hora"): HoraLocal {
 }
 
 /** Día de la semana 1–7 (lunes=1 … domingo=7), calculado sobre la fecha local. */
-export function diaDeSemana(fecha: FechaLocal): number {
+export function diaDeSemana(fecha: FechaLocal): DiaSemana {
   const d = new Date(`${fecha}T00:00:00.000Z`);
   const dia = d.getUTCDay(); // 0 domingo
-  return dia === 0 ? 7 : dia;
+  return (dia === 0 ? 7 : dia) as DiaSemana;
 }
 
 export function sumarDias(fecha: FechaLocal, dias: number): FechaLocal {

@@ -1,22 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { crearAplicacion } from "../src/aplicacion/aplicacion.js";
 import { ErrorDominio } from "../src/dominio/errores.js";
+import { ambito as ctx, appConReloj, type AplicacionDePrueba } from "./helpers.js";
 
-const ZONA = "America/Argentina/Buenos_Aires"; // UTC-3
-
-function appConReloj(ahoraIso: string) {
-  let n = 0;
-  const app = crearAplicacion({
-    reloj: { ahora: () => new Date(ahoraIso) },
-    generarId: () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`,
-  });
-  app.crearHogar({ id: "hogar-1", zonaHoraria: ZONA });
-  return app;
-}
-
-const ctx = { hogarId: "hogar-1", bebeId: "bebe-1" } as const;
-
-function rutinaConTomaDeLas19(app: ReturnType<typeof appConReloj>) {
+function rutinaConTomaDeLas19(app: AplicacionDePrueba) {
   const rutina = app.crearRutina({ ...ctx, diasSemana: [1, 2, 3, 4, 5, 6, 7], nombre: "Todos los días" });
   const paso = app.agregarPaso({
     rutinaId: rutina.id, tipoEsperado: "toma", subtipoEsperado: "pecho", horaLocal: "19:00",
@@ -139,6 +125,75 @@ describe("Rutina", () => {
     app.vincularEventoConPaso({ eventoId: evento.id, pasoDiaId: d!.id });
     app.anularEvento({ eventoId: evento.id, por: "c1" });
     expect(app.listarPasosDelDia({ ...ctx, fecha: "2026-01-15" })[0]?.eventoId).toBeNull();
+  });
+
+  it("editar un paso puede limpiar opcionales y cambiar tipo y subtipo juntos", () => {
+    const app = appConReloj("2026-01-15T09:00:00-03:00");
+    const { paso } = rutinaConTomaDeLas19(app);
+    app.editarPaso(paso.id, { etiqueta: "última toma del día" });
+    expect(app.editarPaso(paso.id, { etiqueta: null }).etiqueta).toBeNull();
+    const cambiado = app.editarPaso(paso.id, { tipoEsperado: "pañal", subtipoEsperado: null });
+    expect(cambiado.tipoEsperado).toBe("pañal");
+    expect(cambiado.subtipoEsperado).toBeNull();
+  });
+
+  it("el emparejamiento cruza la medianoche: un paso de las 23:30 se cumple con un evento de las 00:15", () => {
+    const app = appConReloj("2026-01-16T00:20:00-03:00");
+    const rutina = app.crearRutina({ ...ctx, diasSemana: [4] });
+    app.agregarPaso({
+      rutinaId: rutina.id, tipoEsperado: "toma", subtipoEsperado: "pecho",
+      horaLocal: "23:30", tolerancia: 90,
+    });
+    const [pasoDia] = app.materializarDia({ ...ctx, fecha: "2026-01-15" });
+    app.registrarEvento({
+      ...ctx, tipo: "toma", subtipo: "pecho", ocurridoEn: "2026-01-16T00:15:00-03:00",
+      datos: { lado: "izq" }, registradoPor: "c1",
+    });
+    expect(app.estadoPasoDelDia(pasoDia!.id)).toBe("cumplido");
+  });
+
+  it("vincular a mano exige el tipo esperado por el paso", () => {
+    const app = appConReloj("2026-01-15T19:05:00-03:00");
+    rutinaConTomaDeLas19(app);
+    const [pasoDia] = app.materializarDia({ ...ctx, fecha: "2026-01-15" });
+    const pañal = app.registrarEvento({
+      ...ctx, tipo: "pañal", ocurridoEn: "2026-01-15T19:05:00-03:00",
+      datos: { contenido: "pis" }, registradoPor: "c1",
+    });
+    expect(() => app.vincularEventoConPaso({ eventoId: pañal.id, pasoDiaId: pasoDia!.id }))
+      .toThrowError(ErrorDominio);
+  });
+
+  it("editar la rutina respeta la propiedad exclusiva de los días", () => {
+    const app = appConReloj("2026-01-15T09:00:00-03:00");
+    const semana = app.crearRutina({ ...ctx, diasSemana: [1, 2, 3, 4, 5] });
+    app.crearRutina({ ...ctx, diasSemana: [6, 7] });
+    expect(() => app.editarRutina(semana.id, { diasSemana: [6] })).toThrowError(ErrorDominio);
+    expect(app.editarRutina(semana.id, { nombre: "Semana" }).nombre).toBe("Semana");
+    expect(app.editarRutina(semana.id, { diasSemana: [1, 2, 3, 4, 5] }).diasSemana).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("\"aplicar a este día\" trae la plantilla vigente sin tocar pasos cumplidos", () => {
+    const app = appConReloj("2026-01-15T19:05:00-03:00");
+    const { paso, rutina } = rutinaConTomaDeLas19(app);
+    app.materializarDia({ ...ctx, fecha: "2026-01-15" });
+    app.editarPaso(paso.id, { horaLocal: "20:30" });
+    const aplicados = app.aplicarPlantillaDeRutinaAlDia({ ...ctx, fecha: "2026-01-15", rutinaId: rutina.id });
+    expect(aplicados[0]?.horaLocal).toBe("20:30");
+  });
+
+  it("la excepción de fecha tiene identidad estable: guardarla dos veces la actualiza, no la duplica", () => {
+    const app = appConReloj("2026-01-15T09:00:00-03:00");
+    const { paso } = rutinaConTomaDeLas19(app);
+    const primera = app.guardarExcepcionDeFecha({ ...ctx, fecha: "2026-01-16", saltarPasoIds: [] });
+    const segunda = app.guardarExcepcionDeFecha({ ...ctx, fecha: "2026-01-16", saltarPasoIds: [paso.id] });
+    expect(segunda.id).toBe(primera.id);
+    expect(app.materializarDia({ ...ctx, fecha: "2026-01-16" })).toHaveLength(0);
+
+    const ajena = app.crearRutina({ hogarId: "hogar-1", bebeId: "otro-bebé", diasSemana: [6] });
+    expect(() =>
+      app.guardarExcepcionDeFecha({ ...ctx, fecha: "2026-01-17", rutinaAlternativaId: ajena.id }),
+    ).toThrowError(ErrorDominio);
   });
 
   it("la excepción de fecha saltea un paso al materializar y no toca uno ya cumplido", () => {
