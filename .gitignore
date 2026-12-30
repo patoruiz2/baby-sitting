@@ -1,0 +1,30 @@
+# Logs y temporales
+*.log
+.tmp/
+*.tmp
+
+# Entorno
+.env
+.env.*
+!.env.example
+
+# Dependencias y builds (cuando exista código)
+node_modules/
+dist/
+build/
+coverage/
+.next/
+.cache/
+
+# Sistema
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+
+# Documentación local y de agentes (no se versiona)
+/docs/
+/.scratch/
+/AGENTS.md
