@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validate:
+    name: Validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Si todavia no hay app en main (sin package.json), los pasos de Node
+      # se omiten sin error y quedan listos para cuando el codigo llegue.
+      - name: Detect Node app
+        id: app
+        shell: bash
+        run: |
+          if [ -f package.json ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "No package.json yet (app code not in main): skipping Node setup, install and scripts."
+          fi
+          if [ -f package-lock.json ]; then
+            echo "lockfile=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "lockfile=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Node 24: LTS alineado con @types/node ^24 descubierto en ticket-01.
+      # No hay .nvmrc, .node-version ni engines en ninguna rama ticket-01.
+      - name: Set up Node.js (with npm cache)
+        if: steps.app.outputs.present == 'true' && steps.app.outputs.lockfile == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Set up Node.js
+        if: steps.app.outputs.present == 'true' && steps.app.outputs.lockfile == 'false'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      # Install reproducible cuando hay lockfile (package-lock.json, npm).
+      - name: Install dependencies (npm ci)
+        if: steps.app.outputs.present == 'true' && steps.app.outputs.lockfile == 'true'
+        run: npm ci
+
+      - name: Install dependencies (npm install)
+        if: steps.app.outputs.present == 'true' && steps.app.outputs.lockfile == 'false'
+        run: npm install --no-audit --no-fund
+
+      # Cada script corre SOLO si existe en package.json.
+      - name: Detect package.json scripts
+        if: steps.app.outputs.present == 'true'
+        id: scripts
+        shell: bash
+        run: |
+          for script in lint typecheck test build; do
+            if node -e "process.exit(require('./package.json').scripts?.['$script'] ? 0 : 1)"; then
+              echo "$script=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "$script=false" >> "$GITHUB_OUTPUT"
+              echo "Script '$script' not in package.json: skipping."
+            fi
+          done
+
+      - name: Lint
+        if: steps.scripts.outputs.lint == 'true'
+        run: npm run lint
+
+      - name: Typecheck
+        if: steps.scripts.outputs.typecheck == 'true'
+        run: npm run typecheck
+
+      - name: Test
+        if: steps.scripts.outputs.test == 'true'
+        run: npm test
+
+      - name: Build
+        if: steps.scripts.outputs.build == 'true'
+        run: npm run build
