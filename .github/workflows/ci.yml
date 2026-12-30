@@ -21,8 +21,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # v7 (>= v6.0.3): soporte de repos SHA-256; v4 inicializa sha1 y el
+      # fetch falla con "couldn't find remote ref" (actions/checkout#1843).
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # Si todavia no hay app en main (sin package.json), los pasos de Node
       # se omiten sin error y quedan listos para cuando el codigo llegue.
