@@ -41,7 +41,7 @@ export function AccesoHogar({ modulo, tokenRecuperacion = null, children }: Prop
       {vista.tipo === "ingreso" && <FormularioIngreso acceso={acceso} />}
       {vista.tipo === "recuperacion" && <FormularioRecuperacion acceso={acceso} />}
       {vista.tipo === "nueva-contrasena" && (
-        <FormularioNuevaContrasena acceso={acceso} token={vista.token} />
+        <FormularioNuevaContrasena acceso={acceso} token={vista.token} avisoVencido={vista.vencido} />
       )}
     </main>
   );

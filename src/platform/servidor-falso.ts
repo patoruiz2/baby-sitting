@@ -84,6 +84,9 @@ export function crearServidorFalso() {
       async pedirRecuperacion(email) {
         if (cuentas.has(email)) enviados.set(email, `token-${++envios}`);
       },
+      async enlaceVigente(token) {
+        return [...enviados.values()].includes(token);
+      },
       async restablecerContrasena(token, contrasena) {
         const email = [...enviados].find(([, t]) => t === token)?.[0];
         const cuenta = email && cuentas.get(email);

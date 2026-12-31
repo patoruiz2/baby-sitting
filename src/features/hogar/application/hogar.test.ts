@@ -126,6 +126,14 @@ describe("datos del alta", () => {
     expect((await hogar.abrir()).tipo).toBe("alta");
   });
 
+  it("informa todos los campos inválidos a la vez", async () => {
+    const { hogar } = crearDispositivo();
+    const error = await hogar
+      .fundarHogar({ ...alta, email: "", fechaNacimiento: "", zonaHoraria: "Marte/Olympus" })
+      .catch((e) => e);
+    expect(Object.keys(error.errores).sort()).toEqual(["email", "fechaNacimiento", "zonaHoraria"]);
+  });
+
   it("decide si el nacimiento es futuro según el día en la zona del hogar", async () => {
     // 01:30 UTC del 31: todavía es 30 en Buenos Aires y ya es 31 en Tokio.
     const { hogar } = crearDispositivo();
@@ -168,11 +176,13 @@ describe("recuperación de contraseña", () => {
 
     await hogar.pedirRecuperacion(alta.email);
     const token = servidor.tokenEnviadoA(alta.email)!;
+    expect(await hogar.enlaceVigente(token)).toBe(true);
 
     await expect(hogar.restablecerContrasena(token, "corta")).rejects.toMatchObject({
       campo: "contrasena",
     });
     expect(await hogar.restablecerContrasena(token, "otra-clave-larga")).toEqual(fundado);
+    expect(await hogar.enlaceVigente(token)).toBe(false);
     await expect(hogar.restablecerContrasena(token, "tercera-clave")).rejects.toMatchObject({
       codigo: "enlace-invalido",
     });

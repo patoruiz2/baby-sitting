@@ -55,6 +55,6 @@ Los emails de recuperación locales llegan a http://127.0.0.1:54324.
 2. Desactivar el registro público en Auth («Allow new users to sign up»), dejando habilitado el proveedor de email, y fijar un mínimo de 8 caracteres para la contraseña.
 3. Aplicar las migraciones y desplegar la función `bootstrap-hogar`.
 4. Configurar la Site URL y agregar `<dominio>/recuperar-contrasena` a las Redirect URLs.
-5. Copiar el asunto y el contenido de `supabase/templates/recuperacion.html` a la plantilla «Reset password». La app espera ese enlace con `token_hash`.
+5. Copiar el asunto y el contenido de `supabase/templates/recuperacion.html` a la plantilla «Reset password». La app espera ese enlace con `token_hash`. Mantener el vencimiento de los enlaces de email («Email OTP expiration») en 3600 segundos, el mismo plazo que usa `enlace_recuperacion_vigente`.
 6. Publicar `dist/` en Cloudflare Pages con `pnpm build` y solo las dos variables de `.env.example`.
 7. Crear el hogar apenas se publique: hasta entonces, cualquiera que llegue a la URL puede hacer el alta única.

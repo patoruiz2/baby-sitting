@@ -82,6 +82,15 @@ export function crearModuloHogar(deps: DependenciasHogar) {
       await servidor.pedirRecuperacion(validarEmail(email));
     },
 
+    /** Si la consulta falla se deja seguir: el servidor vuelve a validar al guardar. */
+    async enlaceVigente(token: string): Promise<boolean> {
+      try {
+        return await servidor.enlaceVigente(token);
+      } catch {
+        return true;
+      }
+    },
+
     async restablecerContrasena(token: string, contrasena: string): Promise<Hogar> {
       return descargarHogar(
         await servidor.restablecerContrasena(token, validarContrasena(contrasena)),

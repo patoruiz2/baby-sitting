@@ -5,6 +5,7 @@ import {
   clienteAnonimo,
   clienteCon,
   crearCuenta,
+  envejecerEnlaces,
   pedidoAlta,
   servidorReal,
   tokenDeRecuperacion,
@@ -111,11 +112,33 @@ describe("acceso", () => {
 
     await servidor.pedirRecuperacion(pedido.email);
     const token = await tokenDeRecuperacion(pedido.email);
+    // Consultar el enlace no lo consume.
+    expect(await servidor.enlaceVigente(token)).toBe(true);
+    expect(await servidor.enlaceVigente(token)).toBe(true);
+    expect(await servidor.enlaceVigente("")).toBe(false);
     await servidor.restablecerContrasena(token, "otra-clave-larga");
+    expect(await servidorReal().enlaceVigente(token)).toBe(false);
 
     expect((await servidor.pull()).hogares[0]!.id).toBe(pedido.hogarId);
     await clienteCon(pedido.email, "otra-clave-larga");
     await expect(servidorReal().restablecerContrasena(token, "tercera-clave")).rejects.toMatchObject({
+      codigo: "enlace-invalido",
+    });
+  });
+
+  it("reconoce un enlace vencido por tiempo con el mismo plazo que Auth", async () => {
+    const pedido = pedidoAlta();
+    const servidor = servidorReal();
+    await servidor.darDeAlta(pedido);
+    await servidor.pedirRecuperacion(pedido.email);
+    const token = await tokenDeRecuperacion(pedido.email);
+
+    envejecerEnlaces(59);
+    expect(await servidor.enlaceVigente(token)).toBe(true);
+
+    envejecerEnlaces(61);
+    expect(await servidor.enlaceVigente(token)).toBe(false);
+    await expect(servidor.restablecerContrasena(token, "otra-clave-larga")).rejects.toMatchObject({
       codigo: "enlace-invalido",
     });
   });

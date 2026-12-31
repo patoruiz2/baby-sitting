@@ -48,6 +48,21 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("primer uso", () => {
+  it("muestra juntos todos los errores del formulario y limpia cada uno al corregirlo", async () => {
+    const persona = abrirApp();
+    await persona.click(await screen.findByRole("button", { name: "Crear hogar" }));
+    expect((await screen.findAllByRole("alert")).map((a) => a.textContent)).toEqual([
+      "Revisá el email.",
+      "La contraseña necesita al menos 8 caracteres.",
+      "Completá este nombre.",
+      "Completá este nombre.",
+      "Elegí la fecha de nacimiento.",
+    ]);
+
+    await persona.type(screen.getByLabelText("Tu nombre"), "A");
+    expect(screen.getAllByRole("alert")).toHaveLength(4);
+  });
+
   it("crea el hogar y llega a Hoy con la fecha y hora del hogar", async () => {
     const persona = abrirApp();
     await persona.type(await screen.findByLabelText("Email"), alta.email);
@@ -106,9 +121,8 @@ describe("acceso", () => {
 
   it("ofrece pedir otro enlace si el de recuperación venció, aunque llegue a la raíz", async () => {
     const persona = abrirApp(undefined, "/?token_hash=vencido");
-    await persona.type(await screen.findByLabelText("Contraseña nueva"), "otra-clave-larga");
-    await persona.click(screen.getByRole("button", { name: "Guardar y entrar" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/venció/);
+    expect(screen.queryByLabelText("Contraseña nueva")).toBeNull();
     await persona.click(screen.getByRole("button", { name: "Pedir otro enlace" }));
     expect(screen.getByRole("button", { name: "Enviar enlace" })).toBeTruthy();
   });

@@ -269,6 +269,7 @@
       // Number of characters used in the email OTP.
       "otp_length": 6,
       // Number of seconds before the email OTP expires (defaults to 1 hour).
+      // Si cambia, actualizá también el plazo de public.enlace_recuperacion_vigente.
       "otp_expiry": 3600,
 
       "template": {

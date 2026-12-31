@@ -7,20 +7,22 @@ import { useEnvio } from "../hooks/use-envio";
 export function FormularioNuevaContrasena({
   acceso,
   token,
+  avisoVencido,
 }: {
   acceso: Acceso;
   token: string;
+  avisoVencido?: string;
 }) {
   const { formulario, enviando, codigoError, errorDe, errorGeneral } = useEnvio((valor) =>
     acceso.restablecerContrasena(token, valor("contrasena")),
   );
-  const vencido = codigoError === "enlace-invalido";
+  const vencido = avisoVencido ?? (codigoError === "enlace-invalido" ? errorGeneral : undefined);
   return (
     <form {...formulario}>
       <h1 className="text-2xl font-semibold">Elegí una contraseña nueva</h1>
       {vencido ? (
         <>
-          <Aviso>{errorGeneral}</Aviso>
+          <Aviso>{vencido}</Aviso>
           <Boton onClick={acceso.irARecuperacion}>Pedir otro enlace</Boton>
         </>
       ) : (

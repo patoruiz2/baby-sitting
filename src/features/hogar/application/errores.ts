@@ -13,13 +13,15 @@ const mensajes: Record<CodigoErrorServidor, string> = {
   "error-servidor": "Algo salió mal. Probá de nuevo en un rato.",
 };
 
+export const mensajeEnlaceInvalido = mensajes["enlace-invalido"];
+
 export function mensajeDeError(e: unknown): string {
   if (e instanceof ErrorValidacion) return e.message;
   return mensajes[e instanceof ErrorServidor ? e.codigo : "error-servidor"];
 }
 
-export function campoDeError(e: unknown): string | undefined {
-  return e instanceof ErrorValidacion ? e.campo : undefined;
+export function erroresPorCampo(e: unknown): Record<string, string | undefined> | undefined {
+  return e instanceof ErrorValidacion ? { ...e.errores } : undefined;
 }
 
 export function codigoDeError(e: unknown): CodigoErrorServidor | undefined {

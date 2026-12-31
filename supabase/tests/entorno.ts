@@ -1,4 +1,7 @@
 import { execSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { PedidoAlta } from "../../src/platform/servidor";
 import { crearServidorSupabase } from "../../src/platform/servidor-supabase";
@@ -68,6 +71,21 @@ export async function crearCuenta(email: string) {
   const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
   if (error) throw error;
   return { id: data.user.id, cliente: await clienteCon(email, password) };
+}
+
+/** Simula que los enlaces de recuperación se enviaron hace `minutos`. */
+export function envejecerEnlaces(minutos: number) {
+  const carpeta = mkdtempSync(join(tmpdir(), "prueba-sql-"));
+  const archivo = join(carpeta, "consulta.sql");
+  writeFileSync(
+    archivo,
+    `update auth.users set recovery_sent_at = now() - interval '${Math.trunc(minutos)} minutes';`,
+  );
+  try {
+    execSync(`supabase db query --file "${archivo}"`, { stdio: "pipe" });
+  } finally {
+    rmSync(carpeta, { recursive: true, force: true });
+  }
 }
 
 export async function tokenDeRecuperacion(email: string): Promise<string> {

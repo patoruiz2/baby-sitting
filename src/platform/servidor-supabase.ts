@@ -86,6 +86,13 @@ export function crearServidorSupabase({ url, clavePublica, origen, persistirSesi
       if (error) throw errorDeAuth(error);
     },
 
+    async enlaceVigente(token) {
+      if (tokenConsumido === token) return true;
+      const { data, error, status } = await cliente.rpc("enlace_recuperacion_vigente", { token });
+      if (error) throw new ErrorServidor(status === 0 ? "sin-conexion" : "error-servidor");
+      return data === true;
+    },
+
     async restablecerContrasena(token, contrasena) {
       if (tokenConsumido !== token) {
         const { error } = await cliente.auth.verifyOtp({ token_hash: token, type: "recovery" });

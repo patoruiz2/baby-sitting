@@ -88,6 +88,8 @@ export interface Servidor {
   ingresar(credenciales: Credenciales): Promise<Sesion>;
   sesionActual(): Promise<Sesion | null>;
   pedirRecuperacion(email: string): Promise<void>;
+  /** Consulta si el enlace de recuperación sigue vigente, sin consumirlo. */
+  enlaceVigente(token: string): Promise<boolean>;
   /** Consume el enlace de recuperación y fija la contraseña nueva. */
   restablecerContrasena(token: string, contrasena: string): Promise<Sesion>;
   /** Devuelve el estado completo del hogar del cuidador con sesión. */
