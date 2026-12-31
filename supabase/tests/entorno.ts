@@ -95,34 +95,60 @@ const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const enlaceDeRecuperacion = /\/recuperar-contrasena\?token_hash=([\w-]+)/;
 const enlaceDeInvitacion = /[?&]invitacion=([\w-]+)/;
 
+/** HTML de los emails del buzón, en el orden en que Mailpit los lista. */
+async function htmlsRecibidos(email: string): Promise<string[]> {
+  const lista = await (await fetch(`${mailpit}/api/v1/search?query=to:${email}`)).json();
+  const htmls: string[] = [];
+  for (const mensaje of lista.messages ?? []) {
+    const detalle = await (await fetch(`${mailpit}/api/v1/message/${mensaje.ID}`)).json();
+    htmls.push(detalle.HTML ?? "");
+  }
+  return htmls;
+}
+
 async function emailRecibido(email: string): Promise<string> {
   for (let i = 0; i < 40; i++) {
-    const lista = await (await fetch(`${mailpit}/api/v1/search?query=to:${email}`)).json();
-    const id = lista.messages?.[0]?.ID;
-    if (id) {
-      const mensaje = await (await fetch(`${mailpit}/api/v1/message/${id}`)).json();
-      return mensaje.HTML;
-    }
+    const html = (await htmlsRecibidos(email))[0];
+    if (html) return html;
     await esperar(250);
   }
   throw new Error(`No llegó el email a ${email}.`);
 }
 
 export async function tokenDeRecuperacion(email: string): Promise<string> {
-  const token = enlaceDeRecuperacion.exec(await emailRecibido(email))?.[1];
-  if (!token) throw new Error("El email no trae el enlace de recuperación.");
-  return token;
+  // Se sondea hasta que el enlace esté en el cuerpo: que el mensaje aparezca en
+  // Mailpit no garantiza que su HTML ya esté poblado.
+  let llegaron = false;
+  for (let i = 0; i < 40; i++) {
+    const htmls = await htmlsRecibidos(email);
+    llegaron ||= htmls.length > 0;
+    for (const html of htmls) {
+      const token = enlaceDeRecuperacion.exec(html)?.[1];
+      if (token) return token;
+    }
+    await esperar(250);
+  }
+  if (!llegaron) throw new Error(`No llegó el email a ${email}.`);
+  throw new Error("El email no trae el enlace de recuperación.");
 }
 
-/** Tokens de los enlaces de invitación que llegaron al buzón, en orden de envío. */
-export async function tokensDeInvitacion(email: string): Promise<string[]> {
-  const lista = await (await fetch(`${mailpit}/api/v1/search?query=to:${email}`)).json();
-  const ids: string[] = lista.messages?.map((m: { ID: string }) => m.ID) ?? [];
-  const tokens: string[] = [];
-  for (const id of ids) {
-    const mensaje = await (await fetch(`${mailpit}/api/v1/message/${id}`)).json();
-    const token = enlaceDeInvitacion.exec(mensaje.HTML)?.[1];
-    if (token) tokens.push(token);
+/**
+ * Tokens de los enlaces de invitación que llegaron al buzón, en orden de envío.
+ * Mailpit puede tardar en entregar el email tras el envío (en CI, con todo
+ * recién arrancado, los primeros emails no estaban al leer una sola vez), así
+ * que se sondea hasta juntar `cantidadEsperada` tokens o agotar el plazo; en
+ * ese caso devuelve los que haya y la aserción del test muestra la diferencia.
+ */
+export async function tokensDeInvitacion(email: string, cantidadEsperada = 1): Promise<string[]> {
+  let tokens: string[] = [];
+  for (let i = 0; i < 40; i++) {
+    tokens = [];
+    for (const html of await htmlsRecibidos(email)) {
+      const token = enlaceDeInvitacion.exec(html)?.[1];
+      if (token) tokens.push(token);
+    }
+    if (tokens.length >= cantidadEsperada) return tokens;
+    await esperar(250);
   }
   return tokens;
 }
@@ -132,6 +158,28 @@ export async function tokenDeInvitacion(email: string): Promise<string> {
   const token = tokens.at(-1);
   if (!token) throw new Error("El email no trae el enlace de invitación.");
   return token;
+}
+
+/**
+ * Igual que con la recuperación: en un arranque en frío Auth puede enviar su
+ * email genérico de invitación durante unos segundos (sin nuestro enlace), así
+ * que antes de las pruebas se invita hasta que llegue un email con el nuestro.
+ * Ojo: este archivo puede correr antes que `alta.test.ts`, así que su espera
+ * no cubre a la invitación aunque sea la misma ventana de arranque.
+ */
+export async function esperarPlantillaDeInvitacion() {
+  try {
+    for (let i = 0; i < 12; i++) {
+      const email = `plantilla-invitacion${i}@example.com`;
+      const { error } = await admin.auth.admin.inviteUserByEmail(email);
+      if (error) throw error;
+      if (enlaceDeInvitacion.test(await emailRecibido(email))) return;
+      await esperar(2000);
+    }
+    throw new Error("Auth no cargó la plantilla de invitación.");
+  } finally {
+    await vaciarServidor();
+  }
 }
 
 /**

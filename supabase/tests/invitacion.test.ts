@@ -4,6 +4,7 @@ import {
   clienteAnonimo,
   clienteCon,
   crearCuenta,
+  esperarPlantillaDeInvitacion,
   pedidoAlta,
   servidorReal,
   tokenDeInvitacion,
@@ -16,6 +17,7 @@ const pedido = pedidoAlta();
 
 beforeAll(async () => {
   await vaciarServidor();
+  await esperarPlantillaDeInvitacion();
 }, 60_000);
 
 /** Ana funda su hogar y queda en sesión en cada prueba. */
@@ -89,7 +91,7 @@ describe("invitación del segundo cuidador", () => {
     await servidor.invitar("beto@example.com");
     await servidor.reenviar("beto@example.com");
 
-    expect(await tokensDeInvitacion("beto@example.com")).toHaveLength(2);
+    expect(await tokensDeInvitacion("beto@example.com", 2)).toHaveLength(2);
     const { data } = await admin.from("membresias").select("id, email").eq("estado", "invitado");
     expect(data).toHaveLength(1);
   });
