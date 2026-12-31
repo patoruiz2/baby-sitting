@@ -1,0 +1,53 @@
+export interface MomentoLocal {
+  /** `AAAA-MM-DD` */
+  fecha: string;
+  /** `HH:MM` en 24 horas */
+  hora: string;
+}
+
+export function esZonaHoraria(zona: string): boolean {
+  if (!/^(UTC|[A-Za-z]+(\/[A-Za-z0-9_+-]+)+)$/.test(zona)) return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zona });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function zonasHorarias(): string[] {
+  return Intl.supportedValuesOf("timeZone");
+}
+
+export function momentoLocal(instante: Date, zonaHoraria: string): MomentoLocal {
+  const partes = new Intl.DateTimeFormat("en-US", {
+    timeZone: zonaHoraria,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(instante);
+  const p = (tipo: string) => partes.find((x) => x.type === tipo)!.value;
+  return {
+    fecha: `${p("year")}-${p("month")}-${p("day")}`,
+    hora: `${p("hour")}:${p("minute")}`,
+  };
+}
+
+export function esFechaLocal(fecha: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return false;
+  const d = new Date(`${fecha}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(fecha);
+}
+
+/** Formatea una fecha de calendario, que no depende de ninguna zona horaria. */
+export function formatearFecha(fecha: string): string {
+  return new Intl.DateTimeFormat("es-AR", {
+    timeZone: "UTC",
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  }).format(new Date(`${fecha}T00:00:00Z`));
+}
