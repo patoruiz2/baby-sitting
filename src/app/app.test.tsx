@@ -229,6 +229,27 @@ describe("invitación del segundo cuidador", () => {
     expect(await screen.findByText(/No hay invitaciones pendientes/)).toBeTruthy();
   });
 
+  it("el listado deja de listar a quien ya aceptó la invitación", async () => {
+    const conexion = servidor.conectar();
+    await servicios(conexion).hogar.fundarHogar(alta);
+    await servicios(conexion).hogar.invitar("beto@example.com");
+    await servicios(conexion).hogar.aceptarInvitacion(
+      servidor.tokenDeInvitacion("beto@example.com")!,
+      "otra-clave-larga",
+      "Beto",
+    );
+    // Aceptar deja la sesión del dispositivo en Beto: Ana vuelve a entrar.
+    await servicios(conexion).hogar.ingresar(alta);
+
+    const persona = abrirApp(conexion);
+    const nav = within(await screen.findByRole("navigation", { name: "Principal" }));
+    await persona.click(nav.getByRole("link", { name: "Ajustes" }));
+
+    // Beto pasó a activo: el listado solo muestra filas pendientes.
+    expect(screen.queryByText("beto@example.com")).toBeNull();
+    expect(screen.getByText(/No hay invitaciones pendientes/)).toBeTruthy();
+  });
+
   it("avisa si no se pudo leer las invitaciones pendientes", async () => {
     const conexion = servidor.conectar();
     await servicios(conexion).hogar.fundarHogar(alta);

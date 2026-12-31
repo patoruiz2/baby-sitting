@@ -11,7 +11,8 @@ const responder = (cuerpo: unknown, status = 200) =>
 
 function claveDeServicio(): string {
   const claves = Deno.env.get("SUPABASE_SECRET_KEYS");
-  return (claves && JSON.parse(claves).default) || Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const parseadas = claves ? JSON.parse(claves) : undefined;
+  return parseadas?.default ?? Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 }
 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, claveDeServicio(), {

@@ -2,6 +2,7 @@ import { NavLink, Outlet } from "react-router";
 
 const hoy = { ruta: "/", nombre: "Hoy", icono: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" };
 
+/** Secciones de la navegación; lo usa tanto el nav como el router de rutas. */
 export const secciones = [
   { ruta: "/rutina", nombre: "Rutina", icono: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4v5l3 2" },
   { ruta: "/turnos", nombre: "Turnos", icono: "M4 8h14l-3-3M20 16H6l3 3" },
