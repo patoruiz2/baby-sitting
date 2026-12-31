@@ -88,17 +88,46 @@ export function envejecerEnlaces(minutos: number) {
   }
 }
 
-export async function tokenDeRecuperacion(email: string): Promise<string> {
+const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const enlaceDeRecuperacion = /\/recuperar-contrasena\?token_hash=([\w-]+)/;
+
+async function emailRecibido(email: string): Promise<string> {
   for (let i = 0; i < 40; i++) {
     const lista = await (await fetch(`${mailpit}/api/v1/search?query=to:${email}`)).json();
     const id = lista.messages?.[0]?.ID;
     if (id) {
       const mensaje = await (await fetch(`${mailpit}/api/v1/message/${id}`)).json();
-      const token = /\/recuperar-contrasena\?token_hash=([\w-]+)/.exec(mensaje.HTML)?.[1];
-      if (!token) throw new Error("El email no trae el enlace de recuperación.");
-      return token;
+      return mensaje.HTML;
     }
-    await new Promise((r) => setTimeout(r, 250));
+    await esperar(250);
   }
   throw new Error("No llegó el email de recuperación.");
+}
+
+export async function tokenDeRecuperacion(email: string): Promise<string> {
+  const token = enlaceDeRecuperacion.exec(await emailRecibido(email))?.[1];
+  if (!token) throw new Error("El email no trae el enlace de recuperación.");
+  return token;
+}
+
+/**
+ * Si Auth arranca antes que el servidor de plantillas, envía su email por
+ * defecto hasta reintentar unos 10 s después. Espera a que use el nuestro.
+ */
+export async function esperarPlantillaDeRecuperacion() {
+  const servidor = servidorReal();
+  try {
+    for (let i = 0; i < 12; i++) {
+      const email = `plantilla${i}@example.com`;
+      const { error } = await admin.auth.admin.createUser({ email, email_confirm: true });
+      if (error) throw error;
+      await servidor.pedirRecuperacion(email);
+      if (enlaceDeRecuperacion.test(await emailRecibido(email))) return;
+      await esperar(2000);
+    }
+    throw new Error("Auth no cargó la plantilla de recuperación.");
+  } finally {
+    await vaciarServidor();
+  }
 }

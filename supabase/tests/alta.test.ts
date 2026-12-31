@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   admin,
   cantidadDeCuentas,
@@ -6,12 +6,17 @@ import {
   clienteCon,
   crearCuenta,
   envejecerEnlaces,
+  esperarPlantillaDeRecuperacion,
   pedidoAlta,
   servidorReal,
   tokenDeRecuperacion,
   vaciarServidor,
 } from "./entorno";
 
+beforeAll(async () => {
+  await vaciarServidor();
+  await esperarPlantillaDeRecuperacion();
+}, 60_000);
 beforeEach(vaciarServidor);
 afterAll(vaciarServidor);
 
