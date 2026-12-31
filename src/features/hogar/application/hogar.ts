@@ -1,12 +1,23 @@
 import type { GenerarId } from "../../../platform/ids";
 import type { Reloj } from "../../../platform/reloj";
-import type { Credenciales, PedidoAlta, Servidor, Sesion } from "../../../platform/servidor";
+import type {
+  Credenciales,
+  DatosInvitacion,
+  PedidoAlta,
+  Servidor,
+  Sesion,
+} from "../../../platform/servidor";
 import { momentoLocal, type MomentoLocal } from "../../../shared/lib/tiempo";
 import type { Hogar, RepositorioHogar } from "../data/repositorio-hogar";
 import { codigoDeError } from "./errores";
-import { validarAlta, validarContrasena, validarEmail } from "./validacion";
+import {
+  validarAlta,
+  validarContrasena,
+  validarEmail,
+  validarNombreInvitado,
+} from "./validacion";
 
-export type { Credenciales, Hogar };
+export type { Credenciales, DatosInvitacion, Hogar };
 export type DatosAlta = Omit<PedidoAlta, "hogarId" | "membresiaId" | "bebeId">;
 
 export type EstadoAcceso =
@@ -94,6 +105,36 @@ export function crearModuloHogar(deps: DependenciasHogar) {
     async restablecerContrasena(token: string, contrasena: string): Promise<Hogar> {
       return descargarHogar(
         await servidor.restablecerContrasena(token, validarContrasena(contrasena)),
+      );
+    },
+
+    async invitar(email: string): Promise<void> {
+      await servidor.invitar(validarEmail(email));
+    },
+
+    async reenviar(email: string): Promise<void> {
+      await servidor.reenviar(validarEmail(email));
+    },
+
+    async revocar(email: string): Promise<void> {
+      await servidor.revocar(validarEmail(email));
+    },
+
+    async invitacionesPendientes() {
+      return servidor.invitacionesPendientes();
+    },
+
+    async datosDeInvitacion(token: string): Promise<DatosInvitacion | null> {
+      return servidor.datosDeInvitacion(token);
+    },
+
+    async aceptarInvitacion(token: string, contrasena: string, nombre: string): Promise<Hogar> {
+      return descargarHogar(
+        await servidor.aceptarInvitacion(
+          token,
+          validarContrasena(contrasena),
+          validarNombreInvitado(nombre),
+        ),
       );
     },
 

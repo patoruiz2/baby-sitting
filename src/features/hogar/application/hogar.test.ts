@@ -193,3 +193,96 @@ describe("recuperación de contraseña", () => {
     ).toEqual(fundado);
   });
 });
+
+describe("invitación del segundo cuidador", () => {
+  it("el administrador invita y la invitación queda pendiente", async () => {
+    const { hogar } = crearDispositivo();
+    await hogar.fundarHogar(alta);
+
+    await hogar.invitar("Beto@Example.com");
+    expect(await hogar.invitacionesPendientes()).toEqual([
+      { id: expect.any(String), email: "beto@example.com", estado: "invitado" },
+    ]);
+    await expect(hogar.invitar("beto@example.com")).rejects.toMatchObject({
+      codigo: "invitacion-repetida",
+    });
+  });
+
+  it("valida el email antes de invitar", async () => {
+    const { hogar } = crearDispositivo();
+    await hogar.fundarHogar(alta);
+    await expect(hogar.invitar("no-es-email")).rejects.toMatchObject({
+      codigo: "datos-invalidos",
+      campo: "email",
+    });
+  });
+
+  it("reenvía el enlace y revoca la invitación", async () => {
+    const servidor = crearServidorFalso();
+    const { hogar } = crearDispositivo(servidor);
+    await hogar.fundarHogar(alta);
+    await hogar.invitar("beto@example.com");
+    const primero = servidor.tokenDeInvitacion("beto@example.com");
+
+    await hogar.reenviar("beto@example.com");
+    const segundo = servidor.tokenDeInvitacion("beto@example.com");
+    expect(segundo).toBeTruthy();
+    expect(segundo).not.toBe(primero);
+
+    await expect(hogar.revocar("nadie@example.com")).rejects.toMatchObject({
+      codigo: "invitacion-inexistente",
+    });
+    await hogar.revocar("beto@example.com");
+    expect(await hogar.invitacionesPendientes()).toEqual([]);
+  });
+
+  it("el invitado ve solo el nombre del bebé y quién lo invitó", async () => {
+    const servidor = crearServidorFalso();
+    const { hogar } = crearDispositivo(servidor);
+    await hogar.fundarHogar(alta);
+    await hogar.invitar("beto@example.com");
+    const token = servidor.tokenDeInvitacion("beto@example.com")!;
+
+    expect(await hogar.datosDeInvitacion(token)).toEqual({ bebe: "Luli", invitado_por: "Ana" });
+    expect(await hogar.datosDeInvitacion("viejO")).toBeNull();
+  });
+
+  it("aceptar define la contraseña, activa la membresía y trae todo el hogar", async () => {
+    const servidor = crearServidorFalso();
+    const { hogar } = crearDispositivo(servidor);
+    const fundado = await hogar.fundarHogar(alta);
+    await hogar.invitar("beto@example.com");
+    const token = servidor.tokenDeInvitacion("beto@example.com")!;
+
+    await expect(hogar.aceptarInvitacion(token, "corta", "Beto")).rejects.toMatchObject({
+      codigo: "datos-invalidos",
+      campo: "contrasena",
+    });
+
+    const aceptado = await hogar.aceptarInvitacion(token, "otra-clave-larga", "Beto");
+    expect(aceptado.cuidadores).toEqual([
+      { id: fundado.cuidadores[0]!.id, nombre: "Ana", rol: "administrador" },
+      { id: expect.any(String), nombre: "Beto", rol: "cuidador" },
+    ]);
+    expect(aceptado.bebe).toEqual(fundado.bebe);
+
+    // La invitación es de un solo uso.
+    expect(await hogar.datosDeInvitacion(token)).toBeNull();
+    await expect(
+      hogar.aceptarInvitacion(token, "otra-clave-larga", "Beto"),
+    ).rejects.toMatchObject({ codigo: "enlace-invalido" });
+  });
+
+  it("el segundo cuidador no puede invitar", async () => {
+    const servidor = crearServidorFalso();
+    const { hogar } = crearDispositivo(servidor);
+    await hogar.fundarHogar(alta);
+    await hogar.invitar("beto@example.com");
+    const token = servidor.tokenDeInvitacion("beto@example.com")!;
+    await hogar.aceptarInvitacion(token, "otra-clave-larga", "Beto");
+
+    await expect(hogar.invitar("otro@example.com")).rejects.toMatchObject({
+      codigo: "sin-permisos",
+    });
+  });
+});

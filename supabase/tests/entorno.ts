@@ -91,6 +91,7 @@ export function envejecerEnlaces(minutos: number) {
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const enlaceDeRecuperacion = /\/recuperar-contrasena\?token_hash=([\w-]+)/;
+const enlaceDeInvitacion = /[?&]invitacion=([\w-]+)/;
 
 async function emailRecibido(email: string): Promise<string> {
   for (let i = 0; i < 40; i++) {
@@ -102,12 +103,32 @@ async function emailRecibido(email: string): Promise<string> {
     }
     await esperar(250);
   }
-  throw new Error("No llegó el email de recuperación.");
+  throw new Error(`No llegó el email a ${email}.`);
 }
 
 export async function tokenDeRecuperacion(email: string): Promise<string> {
   const token = enlaceDeRecuperacion.exec(await emailRecibido(email))?.[1];
   if (!token) throw new Error("El email no trae el enlace de recuperación.");
+  return token;
+}
+
+/** Tokens de los enlaces de invitación que llegaron al buzón, en orden de envío. */
+export async function tokensDeInvitacion(email: string): Promise<string[]> {
+  const lista = await (await fetch(`${mailpit}/api/v1/search?query=to:${email}`)).json();
+  const ids: string[] = lista.messages?.map((m: { ID: string }) => m.ID) ?? [];
+  const tokens: string[] = [];
+  for (const id of ids) {
+    const mensaje = await (await fetch(`${mailpit}/api/v1/message/${id}`)).json();
+    const token = enlaceDeInvitacion.exec(mensaje.HTML)?.[1];
+    if (token) tokens.push(token);
+  }
+  return tokens;
+}
+
+export async function tokenDeInvitacion(email: string): Promise<string> {
+  const tokens = await tokensDeInvitacion(email);
+  const token = tokens.at(-1);
+  if (!token) throw new Error("El email no trae el enlace de invitación.");
   return token;
 }
 

@@ -3,6 +3,7 @@ import { mensajeDeError, mensajeEnlaceInvalido } from "../application/errores";
 import {
   type Credenciales,
   type DatosAlta,
+  type DatosInvitacion,
   type EstadoAcceso,
   type Hogar,
   type ModuloHogar,
@@ -15,6 +16,7 @@ export type VistaAcceso =
   | { tipo: "cargando" }
   | { tipo: "recuperacion" }
   | { tipo: "nueva-contrasena"; token: string; vencido?: string }
+  | { tipo: "aceptar-invitacion"; token: string; datos?: DatosInvitacion }
   | { tipo: "error"; mensaje: string };
 
 export const ContextoHogar = createContext<ModuloHogar | null>(null);
@@ -27,12 +29,27 @@ export function useModuloHogar(): ModuloHogar {
 
 export type Acceso = ReturnType<typeof useAcceso>;
 
-export function useAcceso(modulo: ModuloHogar, tokenRecuperacion: string | null) {
+export function useAcceso(
+  modulo: ModuloHogar,
+  tokenRecuperacion: string | null,
+  tokenInvitacion: string | null = null,
+) {
   const [vista, setVista] = useState<VistaAcceso>({ tipo: "cargando" });
-  const [intento, setIntento] = useState(tokenRecuperacion ? 0 : 1);
+  const [intento, setIntento] = useState(tokenRecuperacion || tokenInvitacion ? 0 : 1);
 
   useEffect(() => {
     let vigente = true;
+    if (intento === 0 && tokenInvitacion) {
+      const token = tokenInvitacion;
+      modulo.datosDeInvitacion(token).then(
+        (datos) =>
+          vigente && setVista({ tipo: "aceptar-invitacion", token, datos: datos ?? undefined }),
+        (e) => vigente && setVista({ tipo: "error", mensaje: mensajeDeError(e) }),
+      );
+      return () => {
+        vigente = false;
+      };
+    }
     if (intento === 0 && tokenRecuperacion) {
       modulo.enlaceVigente(tokenRecuperacion).then((valido) => {
         if (!vigente) return;
@@ -53,7 +70,7 @@ export function useAcceso(modulo: ModuloHogar, tokenRecuperacion: string | null)
     return () => {
       vigente = false;
     };
-  }, [modulo, intento, tokenRecuperacion]);
+  }, [modulo, intento, tokenRecuperacion, tokenInvitacion]);
 
   const reintentar = useCallback(() => {
     setVista({ tipo: "cargando" });
@@ -72,5 +89,7 @@ export function useAcceso(modulo: ModuloHogar, tokenRecuperacion: string | null)
     pedirRecuperacion: modulo.pedirRecuperacion,
     restablecerContrasena: async (token: string, contrasena: string) =>
       entrar(await modulo.restablecerContrasena(token, contrasena)),
+    aceptarInvitacion: async (token: string, contrasena: string, nombre: string) =>
+      entrar(await modulo.aceptarInvitacion(token, contrasena, nombre)),
   };
 }

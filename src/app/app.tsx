@@ -1,16 +1,22 @@
 import { useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
-import { AccesoHogar, CabeceraBebe } from "../features/hogar";
+import { AccesoHogar, CabeceraBebe, GestionDeInvitaciones } from "../features/hogar";
 import { secciones, Shell } from "./shell";
 import type { Servicios } from "./servicios";
 
 export function App({ servicios }: { servicios: Servicios }) {
   const { search } = useLocation();
-  // Se acepta en cualquier ruta: Auth redirige a la raíz si el origen no está permitido.
-  const [token] = useState(() => new URLSearchParams(search).get("token_hash"));
+  // Se aceptan en cualquier ruta: Auth redirige a la raíz si el origen no está permitido.
+  const params = new URLSearchParams(search);
+  const [token] = useState(() => params.get("token_hash"));
+  const [tokenInvitacion] = useState(() => params.get("invitacion"));
 
   return (
-    <AccesoHogar modulo={servicios.hogar} tokenRecuperacion={token}>
+    <AccesoHogar
+      modulo={servicios.hogar}
+      tokenRecuperacion={token}
+      tokenInvitacion={tokenInvitacion}
+    >
       {(hogar) => (
         <Routes>
           <Route element={<Shell />}>
@@ -32,9 +38,13 @@ export function App({ servicios }: { servicios: Servicios }) {
                 element={
                   <section className="px-5 pt-6">
                     <h1 className="text-3xl font-semibold">{s.nombre}</h1>
-                    <p className="mt-6 rounded-2xl bg-superficie p-6 text-center text-tenue">
-                      Esta sección va a estar disponible pronto.
-                    </p>
+                    {s.ruta === "/ajustes" ? (
+                      <GestionDeInvitaciones hogar={hogar} />
+                    ) : (
+                      <p className="mt-6 rounded-2xl bg-superficie p-6 text-center text-tenue">
+                        Esta sección va a estar disponible pronto.
+                      </p>
+                    )}
                   </section>
                 }
               />

@@ -3,6 +3,8 @@ import {
   ErrorServidor,
   RUTA_RECUPERACION,
   type CodigoErrorServidor,
+  type DatosInvitacion,
+  type InvitacionPendiente,
   type RespuestaPull,
   type Servidor,
 } from "./servidor";
@@ -39,10 +41,22 @@ function errorDeAuth(e: ErrorAuth, porDefecto: CodigoErrorServidor = "error-serv
 
 async function errorDeFuncion(e: unknown) {
   if (!(e instanceof FunctionsHttpError)) return new ErrorServidor("sin-conexion");
-  const status = (e.context as Response).status;
+  const respuesta = e.context as Response;
+  const cuerpo = (await respuesta.json().catch(() => null)) as { error?: unknown } | null;
+  const codigos: Record<string, CodigoErrorServidor> = {
+    alta_cerrada: "alta-cerrada",
+    datos_invalidos: "datos-invalidos",
+    sin_permisos: "sin-permisos",
+    no_sesion: "sin-permisos",
+    invitacion_repetida: "invitacion-repetida",
+    invitacion_inexistente: "invitacion-inexistente",
+  };
+  const codigo = typeof cuerpo?.error === "string" ? codigos[cuerpo.error] : undefined;
+  if (codigo) return new ErrorServidor(codigo);
+  const status = respuesta.status;
   if (status === 409) return new ErrorServidor("alta-cerrada");
   if (status === 400) return new ErrorServidor("datos-invalidos");
-  return new ErrorServidor("error-servidor");
+  return new ErrorServidor(status >= 500 ? "error-servidor" : "datos-invalidos");
 }
 
 export function crearServidorSupabase({ url, clavePublica, origen, persistirSesion = true }: Opciones): Servidor {
@@ -56,6 +70,11 @@ export function crearServidorSupabase({ url, clavePublica, origen, persistirSesi
     const { data, error } = await cliente.functions.invoke<T>("bootstrap-hogar", opciones);
     if (error) throw await errorDeFuncion(error);
     return data!;
+  }
+
+  async function funcionInvitacion(body: { accion: "pedir" | "reenviar" | "revocar"; email: string }) {
+    const { error } = await cliente.functions.invoke("invitacion", { method: "POST", body });
+    if (error) throw await errorDeFuncion(error);
   }
 
   return {
@@ -111,6 +130,47 @@ export function crearServidorSupabase({ url, clavePublica, origen, persistirSesi
         throw new ErrorServidor(error.message === "sin_membresia" ? "sin-membresia" : "error-servidor");
       }
       return data as RespuestaPull;
+    },
+
+    async invitar(email) {
+      await funcionInvitacion({ accion: "pedir", email });
+    },
+
+    async reenviar(email) {
+      await funcionInvitacion({ accion: "reenviar", email });
+    },
+
+    async revocar(email) {
+      await funcionInvitacion({ accion: "revocar", email });
+    },
+
+    async invitacionesPendientes() {
+      const { data, error } = await cliente.rpc("invitaciones_pendientes");
+      if (error) throw new ErrorServidor("error-servidor");
+      return data as InvitacionPendiente[];
+    },
+
+    async datosDeInvitacion(token) {
+      const { data, error } = await cliente.rpc("invitacion_invitado", { token });
+      if (error) throw new ErrorServidor("error-servidor");
+      return (data as DatosInvitacion | null) ?? null;
+    },
+
+    async aceptarInvitacion(token, contrasena, nombre) {
+      const { error } = await cliente.auth.verifyOtp({ token_hash: token, type: "invite" });
+      if (error) throw errorDeAuth(error, "enlace-invalido");
+      // GoTrue no aplica la contraseña en la verificación de invitación: se
+      // fija con la sesión que abre el enlace, como en la recuperación.
+      const { error: errorContrasena } = await cliente.auth.updateUser({ password: contrasena });
+      if (errorContrasena) throw errorDeAuth(errorContrasena);
+      const { error: errorAceptar } = await cliente.rpc("aceptar_invitacion", { nombre });
+      if (errorAceptar) {
+        throw new ErrorServidor(
+          errorAceptar.message.includes("sin_invitacion") ? "sin-invitacion" : "error-servidor",
+        );
+      }
+      const { data } = await cliente.auth.getSession();
+      return { usuarioId: data.session!.user.id };
     },
   };
 }

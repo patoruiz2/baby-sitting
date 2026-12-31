@@ -20,7 +20,10 @@ export interface FilaMembresia extends MetadatosSync {
   id: string;
   hogar_id: string;
   usuario_id: string;
-  nombre_visible: string;
+  /** Nombre visible; null en la invitación todavía no aceptada. */
+  nombre_visible: string | null;
+  /** Email del invitado, cargado al crearse la invitación. */
+  email: string | null;
   rol: "administrador" | "cuidador";
   estado: "invitado" | "activo" | "revocado";
 }
@@ -60,6 +63,19 @@ export interface Sesion {
   usuarioId: string;
 }
 
+/** Lo mínimo que ve el invitado antes de aceptar: ni por UI ni por API, nada más. */
+export interface DatosInvitacion {
+  bebe: string | null;
+  invitado_por: string | null;
+}
+
+/** Fila de membresía pendiente de aceptar, para la gestión del administrador. */
+export interface InvitacionPendiente {
+  id: string;
+  email: string | null;
+  estado: "invitado";
+}
+
 export type CodigoErrorServidor =
   | "sin-conexion"
   | "alta-cerrada"
@@ -69,6 +85,10 @@ export type CodigoErrorServidor =
   | "enlace-invalido"
   | "sin-membresia"
   | "demasiados-intentos"
+  | "sin-permisos"
+  | "invitacion-repetida"
+  | "invitacion-inexistente"
+  | "sin-invitacion"
   | "error-servidor";
 
 export class ErrorServidor extends Error {
@@ -94,4 +114,16 @@ export interface Servidor {
   restablecerContrasena(token: string, contrasena: string): Promise<Sesion>;
   /** Devuelve el estado completo del hogar del cuidador con sesión. */
   pull(): Promise<RespuestaPull>;
+  /** El administrador invita por email al segundo cuidador (Edge Function con service role). */
+  invitar(email: string): Promise<void>;
+  /** Reenvía el email de la invitación pendiente. */
+  reenviar(email: string): Promise<void>;
+  /** Invalida la invitación pendiente y borra la cuenta del invitado. */
+  revocar(email: string): Promise<void>;
+  /** Invitaciones pendientes del hogar que administra, para la gestión del administrador. */
+  invitacionesPendientes(): Promise<InvitacionPendiente[]>;
+  /** Datos mínimos del invitado a partir del token del enlace; null si no hay invitación. */
+  datosDeInvitacion(token: string): Promise<DatosInvitacion | null>;
+  /** Acepta la invitación: define la contraseña, activa la membresía y registra el nombre. */
+  aceptarInvitacion(token: string, contrasena: string, nombre: string): Promise<Sesion>;
 }

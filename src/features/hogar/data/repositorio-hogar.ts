@@ -30,14 +30,14 @@ export interface RepositorioHogar {
   guardarReplica(replica: ReplicaHogar, usuarioId: string): Promise<Hogar>;
 }
 
-const aCuidador = (m: FilaMembresia): Cuidador => ({ id: m.id, nombre: m.nombre_visible, rol: m.rol });
+const aCuidador = (m: FilaMembresia): Cuidador => ({ id: m.id, nombre: m.nombre_visible ?? "", rol: m.rol });
 const porSecuencia = (a: { secuencia: number }, b: { secuencia: number }) => a.secuencia - b.secuencia;
 
 export function hogarDeReplica(replica: ReplicaHogar, usuarioId: string): Hogar | null {
   const fila = replica.hogares.find((h) => !h.eliminado_en);
   if (!fila) return null;
   const activos = replica.membresias
-    .filter((m) => m.hogar_id === fila.id && m.estado === "activo")
+    .filter((m) => m.hogar_id === fila.id && m.estado === "activo" && m.nombre_visible)
     .sort(porSecuencia);
   const propia = activos.find((m) => m.usuario_id === usuarioId);
   const bebe = replica.bebes

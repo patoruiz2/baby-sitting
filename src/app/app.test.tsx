@@ -155,3 +155,76 @@ describe("acceso", () => {
     expect(screen.getByRole("heading", { name: "Luli" })).toBeTruthy();
   });
 });
+
+describe("invitación del segundo cuidador", () => {
+  it("acepta la invitación desde el enlace y entra al hogar", async () => {
+    const modulo = servicios().hogar;
+    await modulo.fundarHogar(alta);
+    await modulo.invitar("beto@example.com");
+    const token = servidor.tokenDeInvitacion("beto@example.com");
+
+    // El dispositivo del invitado arranca sin datos del hogar.
+    base = generarUuid();
+    const persona = abrirApp(undefined, `/?invitacion=${token}`);
+    expect(await screen.findByRole("heading", { name: "Aceptar la invitación" })).toBeTruthy();
+    expect(screen.getByText(/Ana te invitó a cuidar a Luli/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Crear hogar" })).toBeNull();
+
+    await persona.type(screen.getByLabelText("Contraseña"), "corta");
+    await persona.click(screen.getByRole("button", { name: "Aceptar e ingresar" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/al menos 8 caracteres/);
+
+    await persona.type(screen.getByLabelText("Tu nombre"), "Beto");
+    await persona.type(screen.getByLabelText("Contraseña"), "otra-clave-larga");
+    await persona.click(screen.getByRole("button", { name: "Aceptar e ingresar" }));
+    expect(await screen.findByRole("heading", { name: "Luli" })).toBeTruthy();
+  });
+
+  it("ofrece volver al ingreso si el enlace de invitación venció", async () => {
+    const persona = abrirApp(undefined, "/?invitacion=viejo");
+    expect((await screen.findByRole("alert")).textContent).toMatch(/venció o ya se usó/);
+    expect(screen.queryByLabelText("Tu nombre")).toBeNull();
+    await persona.click(screen.getByRole("button", { name: "Volver al ingreso" }));
+    expect(screen.getByRole("button", { name: "Ingresar" })).toBeTruthy();
+  });
+
+  it("el administrador invita y revoca desde Ajustes", async () => {
+    const conexion = servidor.conectar();
+    await servicios(conexion).hogar.fundarHogar(alta);
+
+    const persona = abrirApp(conexion);
+    const nav = within(await screen.findByRole("navigation", { name: "Principal" }));
+    await persona.click(nav.getByRole("link", { name: "Ajustes" }));
+
+    await persona.type(
+      await screen.findByLabelText("Email del segundo cuidador"),
+      "beto@example.com",
+    );
+    await persona.click(screen.getByRole("button", { name: "Invitar" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(
+      /Te enviamos la invitación/,
+    );
+    expect(screen.getByText("beto@example.com")).toBeTruthy();
+
+    await persona.click(screen.getByRole("button", { name: "Revocar" }));
+    expect(await screen.findByText(/No hay invitaciones pendientes/)).toBeTruthy();
+  });
+
+  it("el segundo cuidador no gestiona invitaciones", async () => {
+    const conexion = servidor.conectar();
+    const modulo = servicios(conexion).hogar;
+    await modulo.fundarHogar(alta);
+    await modulo.invitar("beto@example.com");
+    await modulo.aceptarInvitacion(
+      servidor.tokenDeInvitacion("beto@example.com")!,
+      "otra-clave-larga",
+      "Beto",
+    );
+
+    base = generarUuid();
+    const persona = abrirApp(conexion);
+    const nav = within(await screen.findByRole("navigation", { name: "Principal" }));
+    await persona.click(nav.getByRole("link", { name: "Ajustes" }));
+    expect(await screen.findByText(/Solo el administrador gestiona/)).toBeTruthy();
+  });
+});
