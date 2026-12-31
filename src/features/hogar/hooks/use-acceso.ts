@@ -29,6 +29,19 @@ export function useModuloHogar(): ModuloHogar {
 
 export type Acceso = ReturnType<typeof useAcceso>;
 
+/**
+ * Limpia los tokens de la query de la URL al entrar al hogar: un enlace de
+ * aceptación o de recuperación ya fue consumido, y recargar la página no
+ * debía volver a pedirlo.
+ */
+function limpiarTokensDeLaUrl() {
+  const url = new URL(window.location.href);
+  url.searchParams.delete("token_hash");
+  url.searchParams.delete("invitacion");
+  const limpio = `${url.pathname}${url.search}${url.hash}`;
+  window.history.replaceState(null, "", limpio);
+}
+
 export function useAcceso(
   modulo: ModuloHogar,
   tokenRecuperacion: string | null,
@@ -38,12 +51,34 @@ export function useAcceso(
   const [intento, setIntento] = useState(tokenRecuperacion || tokenInvitacion ? 0 : 1);
 
   useEffect(() => {
+    if (vista.tipo !== "hogar") return;
+    limpiarTokensDeLaUrl();
+  }, [vista.tipo]);
+
+  useEffect(() => {
     let vigente = true;
     if (intento === 0 && tokenInvitacion) {
       const token = tokenInvitacion;
       modulo.datosDeInvitacion(token).then(
-        (datos) =>
-          vigente && setVista({ tipo: "aceptar-invitacion", token, datos: datos ?? undefined }),
+        async (datos) => {
+          if (!vigente) return;
+          if (datos) {
+            setVista({ tipo: "aceptar-invitacion", token, datos });
+            return;
+          }
+          // El enlace ya fue consumido (¿recarga con el enlace viejo?): si la
+          // sesión ya tiene hogar, se entra directo; si no, el aviso vencido.
+          try {
+            const estado = await modulo.abrir();
+            if (vigente) {
+              setVista(
+                estado.tipo === "hogar" ? estado : { tipo: "aceptar-invitacion", token },
+              );
+            }
+          } catch (e) {
+            if (vigente) setVista({ tipo: "error", mensaje: mensajeDeError(e) });
+          }
+        },
         (e) => vigente && setVista({ tipo: "error", mensaje: mensajeDeError(e) }),
       );
       return () => {
@@ -74,8 +109,10 @@ export function useAcceso(
 
   const reintentar = useCallback(() => {
     setVista({ tipo: "cargando" });
-    setIntento((n) => n + 1);
-  }, []);
+    // Con un token de invitación pendiente, se vuelve a consultar la invitación
+    // (sin token, el efecto cae en abrir(): ingreso/alta/hogar).
+    setIntento((n) => (tokenInvitacion ? 0 : n + 1));
+  }, [tokenInvitacion]);
 
   const entrar = (hogar: Hogar) => setVista({ tipo: "hogar", hogar });
 

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Aviso } from "../../../shared/ui/aviso";
 import { Boton } from "../../../shared/ui/boton";
 import { ContextoHogar, useAcceso, type Hogar, type ModuloHogar } from "../hooks/use-acceso";
-import { FormularioAceptarInvitacion } from "./formulario-aceptar";
+import { FormularioAceptarInvitacion } from "./formulario-aceptar-invitacion";
 import { FormularioAlta } from "./formulario-alta";
 import { FormularioIngreso } from "./formulario-ingreso";
 import { FormularioNuevaContrasena } from "./formulario-nueva-contrasena";

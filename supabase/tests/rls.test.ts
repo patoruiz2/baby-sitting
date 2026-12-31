@@ -37,12 +37,12 @@ beforeAll(async () => {
   await servidorReal().darDeAlta(propio);
   ana = await clienteCon(propio.email, propio.contrasena);
   const otro = await crearCuenta("beto@example.com");
-  beto = otro.cliente;
+  beto = otro.cliente!;
   betoId = otro.id;
   await insertar("hogares", { id: ajeno.hogarId, zona_horaria: "UTC", administrador_id: betoId });
   await agregarMiembro(ajeno.hogarId, betoId, "activo");
   await insertar("bebes", { id: ajeno.bebeId, hogar_id: ajeno.hogarId, nombre: "Tomi", fecha_nacimiento: "2026-01-01" });
-  extrano = (await crearCuenta("extrano@example.com")).cliente;
+  extrano = (await crearCuenta("extrano@example.com")).cliente!;
 });
 afterAll(vaciarServidor);
 
@@ -61,15 +61,15 @@ describe("RLS por hogar", () => {
   it.each(["invitado", "revocado"])("una membresía en estado %s no da acceso", async (estado) => {
     const cuenta = await crearCuenta(`${estado}@example.com`);
     await agregarMiembro(propio.hogarId, cuenta.id, estado);
-    for (const tabla of tablas) expect(await idsVisibles(cuenta.cliente, tabla)).toEqual([]);
-    const { error } = await cuenta.cliente.rpc("pull_hogar");
+    for (const tabla of tablas) expect(await idsVisibles(cuenta.cliente!, tabla)).toEqual([]);
+    const { error } = await cuenta.cliente!.rpc("pull_hogar");
     expect(error?.message).toBe("sin_membresia");
   });
 
   it("el segundo cuidador activo lee el mismo hogar", async () => {
     const cuenta = await crearCuenta("segundo@example.com");
     await agregarMiembro(propio.hogarId, cuenta.id, "activo");
-    const { data } = await cuenta.cliente.rpc("pull_hogar");
+    const { data } = await cuenta.cliente!.rpc("pull_hogar");
     expect(data.hogares.map((h: { id: string }) => h.id)).toEqual([propio.hogarId]);
     expect(data.bebes.map((b: { id: string }) => b.id)).toEqual([propio.bebeId]);
   });

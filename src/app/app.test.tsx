@@ -180,6 +180,25 @@ describe("invitación del segundo cuidador", () => {
     expect(await screen.findByRole("heading", { name: "Luli" })).toBeTruthy();
   });
 
+  it("recarga el hogar sin volver a pedir el enlace ya aceptado", async () => {
+    const conexion = servidor.conectar();
+    await servicios(conexion).hogar.fundarHogar(alta);
+    await servicios(conexion).hogar.invitar("beto@example.com");
+    const token = servidor.tokenDeInvitacion("beto@example.com");
+
+    base = generarUuid();
+    const persona = abrirApp(conexion, `/?invitacion=${token}`);
+    await persona.type(await screen.findByLabelText("Tu nombre"), "Beto");
+    await persona.type(screen.getByLabelText("Contraseña"), "otra-clave-larga");
+    await persona.click(screen.getByRole("button", { name: "Aceptar e ingresar" }));
+    expect(await screen.findByRole("heading", { name: "Luli" })).toBeTruthy();
+    cleanup();
+
+    // Un F5 tras aceptar debe entrar al hogar, no al aviso de enlace vencido.
+    abrirApp(conexion, `/?invitacion=${token}`);
+    expect(await screen.findByRole("heading", { name: "Luli" })).toBeTruthy();
+  });
+
   it("ofrece volver al ingreso si el enlace de invitación venció", async () => {
     const persona = abrirApp(undefined, "/?invitacion=viejo");
     expect((await screen.findByRole("alert")).textContent).toMatch(/venció o ya se usó/);
@@ -208,6 +227,17 @@ describe("invitación del segundo cuidador", () => {
 
     await persona.click(screen.getByRole("button", { name: "Revocar" }));
     expect(await screen.findByText(/No hay invitaciones pendientes/)).toBeTruthy();
+  });
+
+  it("avisa si no se pudo leer las invitaciones pendientes", async () => {
+    const conexion = servidor.conectar();
+    await servicios(conexion).hogar.fundarHogar(alta);
+    servidor.desconectar();
+
+    const persona = abrirApp(conexion);
+    const nav = within(await screen.findByRole("navigation", { name: "Principal" }));
+    await persona.click(nav.getByRole("link", { name: "Ajustes" }));
+    expect(await screen.findByText(/No se pudo leer las invitaciones/)).toBeTruthy();
   });
 
   it("el segundo cuidador no gestiona invitaciones", async () => {

@@ -73,6 +73,7 @@ export interface DatosInvitacion {
 export interface InvitacionPendiente {
   id: string;
   email: string | null;
+  /** Siempre "invitado": la RPC solo lista filas pendientes. */
   estado: "invitado";
 }
 
@@ -118,7 +119,7 @@ export interface Servidor {
   invitar(email: string): Promise<void>;
   /** Reenvía el email de la invitación pendiente. */
   reenviar(email: string): Promise<void>;
-  /** Invalida la invitación pendiente y borra la cuenta del invitado. */
+  /** Invalida la invitación pendiente; si la cuenta la creó la invitación, se borra. */
   revocar(email: string): Promise<void>;
   /** Invitaciones pendientes del hogar que administra, para la gestión del administrador. */
   invitacionesPendientes(): Promise<InvitacionPendiente[]>;

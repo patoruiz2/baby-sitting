@@ -23,13 +23,24 @@ export function crearServidorFalso() {
   let cortarTrasAlta = false;
 
   /** El estado del hogar ya fundado; los métodos de invitación solo se usan después del alta. */
-  function hogarFundado(): RespuestaPull {
+  function pullFundado(): RespuestaPull {
     if (!estado) throw new ErrorServidor("sin-membresia");
     return estado;
   }
 
+  /** La clave del mapa cuyo valor es `token`; undefined si el token no está en el mapa. */
+  function claveDeToken(mapa: Map<string, string>, token: string) {
+    return [...mapa.entries()].find(([, t]) => t === token)?.[0];
+  }
+
   function conectar(): Servidor {
     let sesion: Sesion | null = null;
+
+    /** Exige la sesión del administrador en los métodos de invitación. */
+    function exigirAdministrador() {
+      if (sesion?.usuarioId !== administradorId) throw new ErrorServidor("sin-permisos");
+    }
+
     const conexion: Servidor = {
       async altaDisponible() {
         return estado === null;
@@ -56,7 +67,9 @@ export function crearServidorFalso() {
               hogar_id: p.hogarId,
               usuario_id: administradorId,
               nombre_visible: p.nombreCuidador,
-              email: p.email,
+              // El administrador no necesita email en su fila: la EF de fundación
+              // crea la cuenta pero no lo escribe en la membresía (como el servidor real).
+              email: null,
               rol: "administrador",
               estado: "activo",
               ...meta(2),
@@ -110,9 +123,9 @@ export function crearServidorFalso() {
         return structuredClone(estado);
       },
       async invitar(email) {
-        if (sesion?.usuarioId !== administradorId) throw new ErrorServidor("sin-permisos");
+        exigirAdministrador();
         if (pendientes.has(email)) throw new ErrorServidor("invitacion-repetida");
-        const hogar = hogarFundado();
+        const hogar = pullFundado();
         const token = `invitacion-${++envios}`;
         pendientes.set(email, token);
         hogar.membresias.push({
@@ -127,37 +140,38 @@ export function crearServidorFalso() {
         });
       },
       async reenviar(email) {
-        if (sesion?.usuarioId !== administradorId) throw new ErrorServidor("sin-permisos");
+        exigirAdministrador();
         if (!pendientes.has(email)) throw new ErrorServidor("invitacion-inexistente");
         pendientes.set(email, `invitacion-${++envios}`);
       },
       async revocar(email) {
-        if (sesion?.usuarioId !== administradorId) throw new ErrorServidor("sin-permisos");
+        exigirAdministrador();
         if (!pendientes.delete(email)) throw new ErrorServidor("invitacion-inexistente");
-        const i = hogarFundado().membresias.findIndex(
+        const i = pullFundado().membresias.findIndex(
           (m) => m.email === email && m.estado === "invitado",
         );
-        if (i >= 0) hogarFundado().membresias.splice(i, 1);
+        if (i >= 0) pullFundado().membresias.splice(i, 1);
       },
       async invitacionesPendientes() {
-        if (sesion?.usuarioId !== administradorId) throw new ErrorServidor("sin-permisos");
-        return hogarFundado()
+        exigirAdministrador();
+        return pullFundado()
           .membresias.filter((m) => m.estado === "invitado")
           .map((m) => ({ id: m.id, email: m.email, estado: "invitado" as const }));
       },
       async datosDeInvitacion(token) {
-        const email = [...pendientes].find(([, t]) => t === token)?.[0];
+        const email = claveDeToken(pendientes, token);
         if (!email) return null;
-        const hogar = hogarFundado();
+        const hogar = pullFundado();
+        // La fila 0 es la del administrador (creada en el alta).
         return {
           bebe: hogar.bebes[0]?.nombre ?? null,
           invitado_por: hogar.membresias[0]?.nombre_visible ?? null,
         };
       },
       async aceptarInvitacion(token, contrasena, nombre) {
-        const email = [...pendientes].find(([, t]) => t === token)?.[0];
+        const email = claveDeToken(pendientes, token);
         if (!email) throw new ErrorServidor("enlace-invalido");
-        const hogar = hogarFundado();
+        const hogar = pullFundado();
         const fila = hogar.membresias.find(
           (m) => m.email === email && m.estado === "invitado",
         );

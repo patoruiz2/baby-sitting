@@ -46,6 +46,44 @@ describe("invitación del segundo cuidador", () => {
     ]);
   });
 
+  it("revoca una cuenta que ya existía sin borrarla de otros hogares", async () => {
+    const servidor = await servidorDeAna();
+    // Sin confirmar: inviteUserByEmail sobre una cuenta ya confirmada la
+    // rechaza (email_exists), así que la preexistente se crea sin confirmar.
+    const { id } = await crearCuenta("cuidador-otro-hogar@example.com", false);
+    const hogarOtro = crypto.randomUUID();
+    const { error: errorHogar } = await admin.from("hogares").insert({
+      id: hogarOtro,
+      zona_horaria: "America/Buenos_Aires",
+      administrador_id: id,
+      version_contenido: 0,
+      eliminado_en: null,
+      creado_en: new Date().toISOString(),
+      actualizado_en: new Date().toISOString(),
+      secuencia: 10,
+    });
+    expect(errorHogar).toBeNull();
+    const { error: errorMembresia } = await admin.from("membresias").insert({
+      id: crypto.randomUUID(),
+      hogar_id: hogarOtro,
+      usuario_id: id,
+      nombre_visible: "Otro",
+      rol: "administrador",
+      estado: "activo",
+    });
+    expect(errorMembresia).toBeNull();
+
+    await servidor.invitar("cuidador-otro-hogar@example.com");
+    await servidor.revocar("cuidador-otro-hogar@example.com");
+
+    const cuentas = await admin.auth.admin.listUsers();
+    expect(cuentas.data.users.map((u) => u.email)).toContain(
+      "cuidador-otro-hogar@example.com",
+    );
+    const { data: filas } = await admin.from("membresias").select("hogar_id").eq("usuario_id", id);
+    expect(filas).toEqual([{ hogar_id: hogarOtro }]);
+  });
+
   it("reenvía el email de la invitación sin duplicar la membresía", async () => {
     const servidor = await servidorDeAna();
     await servidor.invitar("beto@example.com");
@@ -160,10 +198,25 @@ describe("invitación del segundo cuidador", () => {
     await servidor.invitar("beto@example.com");
     const token = await tokenDeInvitacion("beto@example.com");
 
+    // Entre la invitación y la aceptación, el hogar va cargando datos.
+    const { data: hogares } = await admin.from("hogares").select("id").limit(1);
+    const hogarId = hogares?.[0]?.id!;
+    const { error: errorBebe } = await admin.from("bebes").insert({
+      id: crypto.randomUUID(),
+      hogar_id: hogarId,
+      nombre: "Segundo",
+      fecha_nacimiento: "2026-12-01",
+      eliminado_en: null,
+      creado_en: new Date().toISOString(),
+      actualizado_en: new Date().toISOString(),
+      secuencia: 10,
+    });
+    expect(errorBebe).toBeNull();
+
     await servidor.aceptarInvitacion(token, "otra-clave-larga", "Beto");
     const pull = await servidor.pull();
     expect(pull.membresias).toHaveLength(2);
-    expect(pull.bebes).toHaveLength(1);
+    expect(pull.bebes).toHaveLength(2);
     expect(pull.hogares).toHaveLength(1);
   });
 

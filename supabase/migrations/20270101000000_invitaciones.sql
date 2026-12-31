@@ -33,6 +33,11 @@ grant execute on function public.administra_hogar() to authenticated;
 -- si el token no corresponde a una invitación pendiente. El hash del enlace
 -- vive en auth.one_time_tokens; invited_at distingue la invitación de una
 -- confirmación de registro. verifyOtp consume la fila (un solo uso).
+-- auth.one_time_tokens no expone el tipo del token: si el invitado tuviera
+-- cualquier otro one_time_token vigente (recuperación de contraseña, magic
+-- link), su hash también consultaría la RPC exitosamente. Lo que se filtraría
+-- son los mismos dos campos que ya le corresponderían, así que no se filtra
+-- más allá del hash.
 create function public.invitacion_invitado(token text) returns jsonb
 language sql stable security definer set search_path = '' as $$
   select jsonb_build_object(
@@ -61,16 +66,27 @@ grant execute on function public.invitacion_invitado(text) to anon, authenticate
 
 -- Acepta la invitación pendiente del usuario autenticado: activa la membresía
 -- registrando su nombre. Devuelve el hogar; sin invitación pendiente falla.
+-- Si el mismo email tiene filas invitadas en varios hogares (dos administradores
+-- lo invitaron), se activa la del primer hogar por secuencia; las otras quedan
+-- pendientes y las gestiona el administrador de cada hogar.
 create function public.aceptar_invitacion(nombre text) returns uuid
 language plpgsql security definer set search_path = '' as $$
 declare
   hogar uuid;
 begin
   -- El trigger marcar_sync renueva actualizado_en y la secuencia.
-  update public.membresias
+  with pendiente as (
+    select m.id
+    from public.membresias m
+    where m.usuario_id = (select auth.uid()) and m.estado = 'invitado'
+    order by m.secuencia
+    limit 1
+  )
+  update public.membresias m
   set estado = 'activo', nombre_visible = btrim(nombre)
-  where usuario_id = (select auth.uid()) and estado = 'invitado'
-  returning hogar_id into hogar;
+  from pendiente
+  where m.id = pendiente.id
+  returning m.hogar_id into hogar;
 
   if hogar is null then
     raise exception 'sin_invitacion';
@@ -83,7 +99,8 @@ grant execute on function public.aceptar_invitacion(text) to authenticated;
 
 -- Invitaciones pendientes del hogar que administra el cuidador autenticado.
 -- Las filas pendientes no son legibles por RLS (las lee solo el administrador),
--- así que la RPC corre como definer y acota al hogar administrado.
+-- así que la RPC corre como definer y acota al hogar administrado. Exige la
+-- membresía activa del llamante, como lo hace administra_hogar().
 create function public.invitaciones_pendientes()
   returns table (id uuid, email text, estado text)
 language sql stable security definer set search_path = '' as $$
@@ -93,6 +110,12 @@ language sql stable security definer set search_path = '' as $$
     and exists (
       select 1 from public.hogares h
       where h.id = m.hogar_id and h.administrador_id = (select auth.uid())
+    )
+    and exists (
+      select 1 from public.membresias propio
+      where propio.hogar_id = m.hogar_id
+        and propio.usuario_id = (select auth.uid())
+        and propio.estado = 'activo'
     );
 $$;
 

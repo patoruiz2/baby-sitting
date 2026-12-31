@@ -3,6 +3,7 @@ import type { Reloj } from "../../../platform/reloj";
 import type {
   Credenciales,
   DatosInvitacion,
+  InvitacionPendiente,
   PedidoAlta,
   Servidor,
   Sesion,
@@ -17,7 +18,7 @@ import {
   validarNombreInvitado,
 } from "./validacion";
 
-export type { Credenciales, DatosInvitacion, Hogar };
+export type { Credenciales, DatosInvitacion, Hogar, InvitacionPendiente };
 export type DatosAlta = Omit<PedidoAlta, "hogarId" | "membresiaId" | "bebeId">;
 
 export type EstadoAcceso =

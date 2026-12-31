@@ -66,11 +66,13 @@ export async function clienteCon(email: string, password: string): Promise<Supab
   return cliente;
 }
 
-export async function crearCuenta(email: string) {
+export async function crearCuenta(email: string, confirmar = true) {
   const password = "otra-clave-larga";
-  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: confirmar });
   if (error) throw error;
-  return { id: data.user.id, cliente: await clienteCon(email, password) };
+  // Una cuenta sin confirmar no puede iniciar sesión (Auth la rechaza), así que
+  // solo se loguea cuando quedó confirmada.
+  return { id: data.user.id, cliente: confirmar ? await clienteCon(email, password) : undefined };
 }
 
 /** Simula que los enlaces de recuperación se enviaron hace `minutos`. */

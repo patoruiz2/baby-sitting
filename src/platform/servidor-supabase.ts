@@ -145,22 +145,29 @@ export function crearServidorSupabase({ url, clavePublica, origen, persistirSesi
     },
 
     async invitacionesPendientes() {
-      const { data, error } = await cliente.rpc("invitaciones_pendientes");
-      if (error) throw new ErrorServidor("error-servidor");
+      const { data, error, status } = await cliente.rpc("invitaciones_pendientes");
+      if (error) {
+        if (status === 0) throw new ErrorServidor("sin-conexion");
+        throw new ErrorServidor("error-servidor");
+      }
       return data as InvitacionPendiente[];
     },
 
     async datosDeInvitacion(token) {
-      const { data, error } = await cliente.rpc("invitacion_invitado", { token });
-      if (error) throw new ErrorServidor("error-servidor");
+      const { data, error, status } = await cliente.rpc("invitacion_invitado", { token });
+      if (error) {
+        if (status === 0) throw new ErrorServidor("sin-conexion");
+        throw new ErrorServidor("error-servidor");
+      }
       return (data as DatosInvitacion | null) ?? null;
     },
 
     async aceptarInvitacion(token, contrasena, nombre) {
+      // GoTrue ignora la contraseña en la verificación de invitación: se fija con
+      // la sesión que abre el enlace, como en la recuperación. Se verifica siempre
+      // (sin cache): un segundo accept con el mismo token debe fallar.
       const { error } = await cliente.auth.verifyOtp({ token_hash: token, type: "invite" });
       if (error) throw errorDeAuth(error, "enlace-invalido");
-      // GoTrue no aplica la contraseña en la verificación de invitación: se
-      // fija con la sesión que abre el enlace, como en la recuperación.
       const { error: errorContrasena } = await cliente.auth.updateUser({ password: contrasena });
       if (errorContrasena) throw errorDeAuth(errorContrasena);
       const { error: errorAceptar } = await cliente.rpc("aceptar_invitacion", { nombre });

@@ -82,14 +82,27 @@ Deno.serve(async (req) => {
 
     if (accion === "revocar") {
       if (!pendiente) return responder({ error: "invitacion_inexistente" }, 404);
-      // Borrar la cuenta invalida la invitación; la fila de membresía se va en
-      // cascón. Si la cuenta ya había desaparecido, basta borrar la fila.
-      const { error: errorBorrar } = await admin.auth.admin.deleteUser(pendiente.usuario_id);
-      if (errorBorrar && errorBorrar.status !== 404) {
-        throw new Error(`deleteUser: ${errorBorrar.code ?? errorBorrar.status}`);
+      // Solo se borra la cuenta si la creó la invitación: si el email ya existía
+      // (p. ej. miembro activo de otro hogar), borrarla cascón sobre otras
+      // membresías. En ese caso basta invalidar la fila de este hogar.
+      const { count } = await admin
+        .from("membresias")
+        .select("id", { count: "exact", head: true })
+        .eq("usuario_id", pendiente.usuario_id)
+        .neq("hogar_id", hogarId);
+      if (count) {
+        const { error: errorFila } = await admin.from("membresias").delete().eq("id", pendiente.id);
+        if (errorFila) throw new Error(`membresias: ${errorFila.code}`);
+      } else {
+        // Borrar la cuenta invalida la invitación; la fila de membresía se va en cascón.
+        // Si la cuenta ya había desaparecido, basta borrar la fila.
+        const { error: errorBorrar } = await admin.auth.admin.deleteUser(pendiente.usuario_id);
+        if (errorBorrar && errorBorrar.status !== 404) {
+          throw new Error(`deleteUser: ${errorBorrar.code ?? errorBorrar.status}`);
+        }
+        const { error: errorFila2 } = await admin.from("membresias").delete().eq("id", pendiente.id);
+        if (errorFila2) throw new Error(`membresias: ${errorFila2.code}`);
       }
-      const { error: errorFila } = await admin.from("membresias").delete().eq("id", pendiente.id);
-      if (errorFila) throw new Error(`membresias: ${errorFila.code}`);
       return responder({ ok: true });
     }
 
@@ -103,6 +116,9 @@ Deno.serve(async (req) => {
       // cuentas (un hogar de a dos no llega ni a una página).
       const usuario = await usuarioPorEmail(email);
       if (usuario) {
+        // Invitar al propio email del administrador no es pendiente (es activo):
+        // el conteo incluye "invitado", así que el error es correcto salvo que
+        // el administrador ya hubiera sido invitado a este mismo hogar.
         const { count } = await admin
           .from("membresias")
           .select("id", { count: "exact", head: true })

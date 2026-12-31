@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import { Aviso } from "../../../shared/ui/aviso";
 import { Boton } from "../../../shared/ui/boton";
 import { Campo } from "../../../shared/ui/campo";
-import type { InvitacionPendiente } from "../../../platform/servidor";
+import type {
+  Hogar,
+  InvitacionPendiente,
+} from "../application/hogar";
 import { mensajeDeError } from "../application/errores";
-import type { Hogar } from "../data/repositorio-hogar";
 import { useModuloHogar } from "../hooks/use-acceso";
 
 /** Invitaciones del hogar para el administrador: invitar, reenviar y revocar. */
@@ -13,12 +15,13 @@ export function GestionDeInvitaciones({ hogar }: { hogar: Hogar }) {
   const [email, setEmail] = useState("");
   const [pendientes, setPendientes] = useState<InvitacionPendiente[]>([]);
   const [mensaje, setMensaje] = useState<string | undefined>();
+  const [errorListado, setErrorListado] = useState(false);
 
   useEffect(() => {
     let vigente = true;
     modulo.invitacionesPendientes().then(
       (p) => vigente && setPendientes(p),
-      () => vigente && setPendientes([]),
+      () => vigente && setErrorListado(true),
     );
     return () => {
       vigente = false;
@@ -33,11 +36,11 @@ export function GestionDeInvitaciones({ hogar }: { hogar: Hogar }) {
     );
   }
 
-  async function administrar(accion: () => Promise<unknown>, listo?: string) {
+  async function administrar(accion: () => Promise<unknown>, aviso?: string) {
     try {
       await accion();
       setPendientes(await modulo.invitacionesPendientes());
-      setMensaje(listo);
+      setMensaje(aviso);
     } catch (e) {
       setMensaje(mensajeDeError(e));
     }
@@ -88,7 +91,11 @@ export function GestionDeInvitaciones({ hogar }: { hogar: Hogar }) {
         ))}
       </ul>
       {pendientes.length === 0 && (
-        <p className="text-tenue">No hay invitaciones pendientes.</p>
+        <p className="text-tenue">
+          {errorListado
+            ? "No se pudo leer las invitaciones. Revisá la conexión y volvé a abrir Ajustes."
+            : "No hay invitaciones pendientes."}
+        </p>
       )}
       <Aviso tipo="info">{mensaje}</Aviso>
     </div>
