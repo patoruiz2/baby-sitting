@@ -89,6 +89,7 @@ export type CodigoErrorServidor =
   | "sin-permisos"
   | "invitacion-repetida"
   | "invitacion-inexistente"
+  | "miembro-activo"
   | "sin-invitacion"
   | "error-servidor";
 

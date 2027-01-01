@@ -115,6 +115,19 @@ describe("invitación del segundo cuidador", () => {
     });
   });
 
+  it("avisa si ya es miembro activo del hogar", async () => {
+    const servidor = await servidorDeAna();
+    await servidor.invitar("beto@example.com");
+    const token = await tokenDeInvitacion("beto@example.com");
+    await servidor.aceptarInvitacion(token, "otra-clave-larga", "Beto");
+    // Aceptar deja la sesión en Beto: Ana vuelve a entrar.
+    await servidor.ingresar(pedido);
+
+    await expect(servidor.invitar("beto@example.com")).rejects.toMatchObject({
+      codigo: "miembro-activo",
+    });
+  });
+
   it("revocar una invitación inexistente falla", async () => {
     const servidor = await servidorDeAna();
     await expect(servidor.revocar("nadie@example.com")).rejects.toMatchObject({

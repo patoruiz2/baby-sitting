@@ -50,6 +50,7 @@ async function errorDeFuncion(e: unknown) {
     no_sesion: "sin-permisos",
     invitacion_repetida: "invitacion-repetida",
     invitacion_inexistente: "invitacion-inexistente",
+    miembro_activo: "miembro-activo",
   };
   const codigo = typeof cuerpo?.error === "string" ? codigos[cuerpo.error] : undefined;
   if (codigo) return new ErrorServidor(codigo);

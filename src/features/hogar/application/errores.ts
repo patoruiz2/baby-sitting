@@ -13,6 +13,7 @@ const mensajes: Record<CodigoErrorServidor, string> = {
   "sin-permisos": "Solo el administrador puede gestionar las invitaciones.",
   "invitacion-repetida": "Ya hay una invitación pendiente para ese email.",
   "invitacion-inexistente": "No hay invitación pendiente para ese email.",
+  "miembro-activo": "Ese email ya es parte del hogar.",
   "sin-invitacion": "La invitación venció o ya se usó. Pedí una nueva.",
   "error-servidor": "Algo salió mal. Probá de nuevo en un rato.",
 };

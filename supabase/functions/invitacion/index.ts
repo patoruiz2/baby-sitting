@@ -126,7 +126,7 @@ Deno.serve(async (req) => {
           .eq("hogar_id", hogarId)
           .eq("usuario_id", usuario.id)
           .in("estado", ["activo", "invitado"]);
-        if (count) return responder({ error: "invitacion_repetida" }, 409);
+        if (count) return responder({ error: "miembro_activo" }, 409);
       }
     }
 

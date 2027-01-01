@@ -126,6 +126,14 @@ export function crearServidorFalso() {
         exigirAdministrador();
         if (pendientes.has(email)) throw new ErrorServidor("invitacion-repetida");
         const hogar = pullFundado();
+        // Ya es miembro activo del hogar (aceptó una invitación anterior).
+        if (
+          hogar.membresias.some(
+            (m) => m.email === email && m.estado === "activo",
+          )
+        ) {
+          throw new ErrorServidor("miembro-activo");
+        }
         const token = `invitacion-${++envios}`;
         pendientes.set(email, token);
         hogar.membresias.push({

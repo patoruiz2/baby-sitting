@@ -208,6 +208,21 @@ describe("invitación del segundo cuidador", () => {
     });
   });
 
+  it("avisa si el email ya es miembro activo del hogar", async () => {
+    const servidor = crearServidorFalso();
+    const { hogar } = crearDispositivo(servidor);
+    await hogar.fundarHogar(alta);
+    await hogar.invitar("beto@example.com");
+    const token = servidor.tokenDeInvitacion("beto@example.com")!;
+    await hogar.aceptarInvitacion(token, "otra-clave-larga", "Beto");
+    // Aceptar deja la sesión en Beto: Ana vuelve a entrar.
+    await hogar.ingresar(alta);
+
+    await expect(hogar.invitar("beto@example.com")).rejects.toMatchObject({
+      codigo: "miembro-activo",
+    });
+  });
+
   it("valida el email antes de invitar", async () => {
     const { hogar } = crearDispositivo();
     await hogar.fundarHogar(alta);
