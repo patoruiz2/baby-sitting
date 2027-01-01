@@ -30,3 +30,6 @@ Thumbs.db
 /docs/
 /.scratch/
 /AGENTS.md
+
+# Setup de worktrees de Orca (helper local del root de Orca)
+/orca.yaml

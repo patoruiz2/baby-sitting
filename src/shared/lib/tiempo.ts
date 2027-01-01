@@ -5,6 +5,14 @@ export interface MomentoLocal {
   hora: string;
 }
 
+/** El formateador de fechas se arma una vez; reconstruirlo por llamada es caro. */
+const formateadorFecha = new Intl.DateTimeFormat("es-AR", {
+  timeZone: "UTC",
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+});
+
 export function esZonaHoraria(zona: string): boolean {
   if (!/^(UTC|[A-Za-z]+(\/[A-Za-z0-9_+-]+)+)$/.test(zona)) return false;
   try {
@@ -29,7 +37,8 @@ export function momentoLocal(instante: Date, zonaHoraria: string): MomentoLocal 
     minute: "2-digit",
     hourCycle: "h23",
   }).formatToParts(instante);
-  const p = (tipo: string) => partes.find((x) => x.type === tipo)!.value;
+  // Con las partes pedidas arriba, year/month/day/hour/minute siempre están.
+  const p = (tipo: string) => partes.find((x) => x.type === tipo)?.value ?? "";
   return {
     fecha: `${p("year")}-${p("month")}-${p("day")}`,
     hora: `${p("hour")}:${p("minute")}`,
@@ -44,10 +53,5 @@ export function esFechaLocal(fecha: string): boolean {
 
 /** Formatea una fecha de calendario, que no depende de ninguna zona horaria. */
 export function formatearFecha(fecha: string): string {
-  return new Intl.DateTimeFormat("es-AR", {
-    timeZone: "UTC",
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-  }).format(new Date(`${fecha}T00:00:00Z`));
+  return formateadorFecha.format(new Date(`${fecha}T00:00:00Z`));
 }

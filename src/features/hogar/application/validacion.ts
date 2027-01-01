@@ -4,14 +4,18 @@ import type { DatosAlta } from "./hogar";
 export const LARGO_MINIMO_CONTRASENA = 8;
 export const LARGO_MAXIMO_NOMBRE = 80;
 
-export type ErroresPorCampo = Partial<Record<keyof DatosAlta, string>>;
+export type ErroresPorCampo = Partial<Record<keyof DatosAlta | "nombreInvitado", string>>;
 
 export class ErrorValidacion extends Error {
   readonly codigo = "datos-invalidos";
-  readonly campo: keyof DatosAlta;
+  readonly campo: keyof DatosAlta | "nombreInvitado";
   readonly errores: ErroresPorCampo;
 
-  constructor(campo: keyof DatosAlta, mensaje: string, errores: ErroresPorCampo = { [campo]: mensaje }) {
+  constructor(
+    campo: keyof DatosAlta | "nombreInvitado",
+    mensaje: string,
+    errores: ErroresPorCampo = { [campo]: mensaje },
+  ) {
     super(mensaje);
     this.name = "ErrorValidacion";
     this.campo = campo;
@@ -37,7 +41,10 @@ export function validarContrasena(valor: string): string {
   return valor;
 }
 
-function validarNombre(campo: "nombreCuidador" | "nombreBebe", valor: string): string {
+function validarNombre(
+  campo: "nombreCuidador" | "nombreBebe" | "nombreInvitado",
+  valor: string,
+): string {
   const nombre = valor.trim();
   if (!nombre) throw new ErrorValidacion(campo, "Completá este nombre.");
   if (nombre.length > LARGO_MAXIMO_NOMBRE) {
@@ -59,6 +66,11 @@ function validarNacimiento({ fechaNacimiento, zonaHoraria }: DatosAlta, ahora: D
 function validarZona(zona: string): string {
   if (!esZonaHoraria(zona)) throw new ErrorValidacion("zonaHoraria", "Elegí una zona horaria válida.");
   return zona;
+}
+
+/** El nombre que el invitado escribe al aceptar: mismo criterio que los otros. */
+export function validarNombreInvitado(valor: string): string {
+  return validarNombre("nombreInvitado", valor);
 }
 
 /** Valida todos los campos y, si alguno falla, informa todos los errores juntos. */

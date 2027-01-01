@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Aviso } from "../../../shared/ui/aviso";
 import { Boton } from "../../../shared/ui/boton";
 import { ContextoHogar, useAcceso, type Hogar, type ModuloHogar } from "../hooks/use-acceso";
+import { FormularioAceptarInvitacion } from "./formulario-aceptar-invitacion";
 import { FormularioAlta } from "./formulario-alta";
 import { FormularioIngreso } from "./formulario-ingreso";
 import { FormularioNuevaContrasena } from "./formulario-nueva-contrasena";
@@ -10,12 +11,18 @@ import { FormularioRecuperacion } from "./formulario-recuperacion";
 interface Props {
   modulo: ModuloHogar;
   tokenRecuperacion?: string | null;
+  tokenInvitacion?: string | null;
   children: (hogar: Hogar) => ReactNode;
 }
 
 /** Muestra el alta, el ingreso o la recuperación hasta que hay un hogar abierto. */
-export function AccesoHogar({ modulo, tokenRecuperacion = null, children }: Props) {
-  const acceso = useAcceso(modulo, tokenRecuperacion);
+export function AccesoHogar({
+  modulo,
+  tokenRecuperacion = null,
+  tokenInvitacion = null,
+  children,
+}: Props) {
+  const acceso = useAcceso(modulo, tokenRecuperacion, tokenInvitacion);
   const { vista } = acceso;
 
   if (vista.tipo === "hogar") {
@@ -42,6 +49,9 @@ export function AccesoHogar({ modulo, tokenRecuperacion = null, children }: Prop
       {vista.tipo === "recuperacion" && <FormularioRecuperacion acceso={acceso} />}
       {vista.tipo === "nueva-contrasena" && (
         <FormularioNuevaContrasena acceso={acceso} token={vista.token} avisoVencido={vista.vencido} />
+      )}
+      {vista.tipo === "aceptar-invitacion" && (
+        <FormularioAceptarInvitacion acceso={acceso} token={vista.token} datos={vista.datos} />
       )}
     </main>
   );
