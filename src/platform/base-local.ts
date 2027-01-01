@@ -1,5 +1,5 @@
 import Dexie from "dexie";
-import type { FilaBebe, FilaHogar, FilaMembresia } from "./servidor";
+import type { FilaBebe, FilaEvento, FilaHogar, FilaMembresia, Mutacion } from "./servidor";
 
 export interface EstadoSync {
   clave: "actual";
@@ -7,12 +7,32 @@ export interface EstadoSync {
   cursor: number;
 }
 
+/** Cursor del pull incremental de eventos, independiente del del hogar. */
+export interface CursorEventos {
+  clave: "eventos";
+  cursor: number;
+}
+
+/** Fila del outbox: una intención tipada pendiente de viajar al servidor. */
+export interface FilaOutbox {
+  /** Id de mutación, estable entre reintentos. */
+  id: string;
+  mutacion: Mutacion;
+  estado: "pendiente" | "enviada" | "rechazada";
+  intentos: number;
+  /** Fecha ISO de cuando se encoló la intención. */
+  fecha: string;
+  motivo?: string;
+}
+
 /** Réplica local del hogar en IndexedDB, con las filas canónicas. Solo los repositorios la usan. */
 export class BaseLocal extends Dexie {
   hogares!: Dexie.Table<FilaHogar, string>;
   membresias!: Dexie.Table<FilaMembresia, string>;
   bebes!: Dexie.Table<FilaBebe, string>;
-  sync!: Dexie.Table<EstadoSync, string>;
+  eventos!: Dexie.Table<FilaEvento, string>;
+  outbox!: Dexie.Table<FilaOutbox, string>;
+  sync!: Dexie.Table<EstadoSync | CursorEventos, string>;
 
   constructor(nombre = "cuidado-bebe") {
     super(nombre);
@@ -21,6 +41,10 @@ export class BaseLocal extends Dexie {
       membresias: "id, hogar_id",
       bebes: "id, hogar_id",
       sync: "clave",
+    });
+    this.version(2).stores({
+      eventos: "id, hogar_id, bebe_id, tipo, ocurrido_en",
+      outbox: "id, estado, fecha",
     });
   }
 }

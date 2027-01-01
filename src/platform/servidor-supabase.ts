@@ -5,7 +5,10 @@ import {
   type CodigoErrorServidor,
   type DatosInvitacion,
   type InvitacionPendiente,
+  type Mutacion,
   type RespuestaPull,
+  type RespuestaPullEventos,
+  type ResultadoMutacion,
   type Servidor,
 } from "./servidor";
 
@@ -179,6 +182,24 @@ export function crearServidorSupabase({ url, clavePublica, origen, persistirSesi
       }
       const { data } = await cliente.auth.getSession();
       return { usuarioId: data.session!.user.id };
+    },
+
+    async pullEventos(cursor) {
+      const { data, error, status } = await cliente.rpc("pull_eventos", { p_cursor: cursor });
+      if (error) {
+        if (status === 0) throw new ErrorServidor("sin-conexion");
+        throw new ErrorServidor(error.message === "sin_membresia" ? "sin-membresia" : "error-servidor");
+      }
+      return data as RespuestaPullEventos;
+    },
+
+    async pushEventos(mutaciones: Mutacion[]) {
+      const { data, error, status } = await cliente.rpc("push_eventos", { mutaciones });
+      if (error) {
+        if (status === 0) throw new ErrorServidor("sin-conexion");
+        throw new ErrorServidor("error-servidor");
+      }
+      return data as ResultadoMutacion[];
     },
   };
 }

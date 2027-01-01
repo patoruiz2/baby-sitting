@@ -1,6 +1,9 @@
 import {
   ErrorServidor,
+  type FilaEvento,
+  type Mutacion,
   type RespuestaPull,
+  type ResultadoMutacion,
   type Servidor,
   type Sesion,
 } from "./servidor";
@@ -15,6 +18,10 @@ export function crearServidorFalso() {
     actualizado_en: "2026-12-31T01:30:00.000Z",
     secuencia,
   });
+
+  /** Estado compartido de eventos entre dispositivos, como la fila del hogar. */
+  const eventos = new Map<string, FilaEvento>();
+  let secuenciaEventos = 3;
 
   const enviados = new Map<string, string>();
   const pendientes = new Map<string, string>();
@@ -31,6 +38,127 @@ export function crearServidorFalso() {
   /** La clave del mapa cuyo valor es `token`; undefined si el token no está en el mapa. */
   function claveDeToken(mapa: Map<string, string>, token: string) {
     return [...mapa.entries()].find(([, t]) => t === token)?.[0];
+  }
+
+  /**
+   * Aplica un lote de mutaciones con la misma semántica que el servidor real:
+   * idempotencia por id de mutación y por uuid de evento, cierre estimado del
+   * sueño abierto al iniciar uno nuevo, y tombstones en las anulaciones.
+   */
+  function aplicarMutaciones(
+    mutaciones: Mutacion[],
+    usuarioId: string,
+  ): ResultadoMutacion[] {
+    const resultados: ResultadoMutacion[] = [];
+    for (const mutacion of mutaciones) {
+      try {
+        const hogarActivo = estado?.membresias.some(
+          (m) => m.hogar_id === mutacion.hogar_id && m.estado === "activo" && m.usuario_id === usuarioId,
+        );
+        if (!hogarActivo) throw new ErrorServidor("sin-permisos");
+
+        switch (mutacion.tipo) {
+          case "crear_evento": {
+            const existente = eventos.get(mutacion.evento.id);
+            if (existente) {
+              // Reintento idempotente: devuelve el evento existente sin duplicarlo.
+              resultados.push({ id: mutacion.id, estado: "aceptada", evento: structuredClone(existente) });
+              break;
+            }
+            eventos.set(mutacion.evento.id, { ...mutacion.evento, ...meta(++secuenciaEventos) });
+            if (mutacion.evento.tipo === "sueño" && mutacion.evento.termina_en === null) {
+              const abierto = [...eventos.values()]
+                .filter(
+                  (e) =>
+                    e.hogar_id === mutacion.evento.hogar_id &&
+                    e.bebe_id === mutacion.evento.bebe_id &&
+                    e.tipo === "sueño" &&
+                    e.termina_en === null &&
+                    e.anulado_en === null &&
+                    e.id !== mutacion.evento.id,
+                )
+                .sort((a, b) => a.ocurrido_en.localeCompare(b.ocurrido_en))
+                .at(-1);
+              if (abierto) {
+                eventos.set(abierto.id, {
+                  ...abierto,
+                  termina_en: mutacion.evento.ocurrido_en,
+                  datos: { ...abierto.datos, fin_estimado: true },
+                  ...meta(++secuenciaEventos),
+                });
+              }
+            }
+            resultados.push({
+              id: mutacion.id,
+              estado: "aceptada",
+              evento: structuredClone(eventos.get(mutacion.evento.id)!),
+            });
+            break;
+          }
+          case "cerrar_sueno": {
+            const fila = eventos.get(mutacion.evento_id);
+            if (!fila || fila.tipo !== "sueño" || fila.anulado_en !== null) {
+              throw new ErrorServidor("error-servidor");
+            }
+            eventos.set(mutacion.evento_id, {
+              ...fila,
+              termina_en: mutacion.termina_en,
+              datos: { ...fila.datos, fin_estimado: mutacion.fin_estimado },
+              ...meta(++secuenciaEventos),
+            });
+            resultados.push({
+              id: mutacion.id,
+              estado: "aceptada",
+              evento: structuredClone(eventos.get(mutacion.evento_id)!),
+            });
+            break;
+          }
+          case "anular_evento": {
+            const fila = eventos.get(mutacion.evento_id);
+            if (!fila) throw new ErrorServidor("error-servidor");
+            if (fila.anulado_en === null) {
+              eventos.set(mutacion.evento_id, {
+                ...fila,
+                anulado_en: mutacion.anulado_en,
+                anulado_por: mutacion.anulado_por,
+                ...meta(++secuenciaEventos),
+              });
+            }
+            resultados.push({
+              id: mutacion.id,
+              estado: "aceptada",
+              evento: structuredClone(eventos.get(mutacion.evento_id)!),
+            });
+            break;
+          }
+          case "reabrir_sueno": {
+            const fila = eventos.get(mutacion.evento_id);
+            if (!fila || fila.tipo !== "sueño" || fila.anulado_en !== null) {
+              throw new ErrorServidor("error-servidor");
+            }
+            eventos.set(mutacion.evento_id, {
+              ...fila,
+              termina_en: null,
+              datos: { ...fila.datos, fin_estimado: false },
+              ...meta(++secuenciaEventos),
+            });
+            resultados.push({
+              id: mutacion.id,
+              estado: "aceptada",
+              evento: structuredClone(eventos.get(mutacion.evento_id)!),
+            });
+            break;
+          }
+        }
+      } catch (e) {
+        resultados.push({
+          id: mutacion.id,
+          estado: "rechazada",
+          motivo: e instanceof ErrorServidor ? e.codigo : "error-servidor",
+        });
+      }
+    }
+    return resultados;
   }
 
   function conectar(): Servidor {
@@ -190,6 +318,18 @@ export function crearServidorFalso() {
         fila.nombre_visible = nombre;
         sesion = { usuarioId: fila.usuario_id };
         return sesion;
+      },
+      async pullEventos(cursor) {
+        if (!sesion || !estado) throw new ErrorServidor("sin-membresia");
+        const cambios = [...eventos.values()]
+          .filter((e) => cursor <= 0 || e.secuencia > cursor)
+          .sort((a, b) => a.secuencia - b.secuencia);
+        const maximo = [...eventos.values()].reduce((m, e) => Math.max(m, e.secuencia), 0);
+        return { version_esquema: 2, cursor: Math.max(cursor, maximo), eventos: structuredClone(cambios) };
+      },
+      async pushEventos(mutaciones) {
+        if (!sesion || !estado) throw new ErrorServidor("sin-membresia");
+        return aplicarMutaciones(mutaciones, sesion.usuarioId);
       },
     };
     const conRed = { ...conexion } as Record<string, (...a: unknown[]) => unknown>;
