@@ -77,6 +77,76 @@ export interface InvitacionPendiente {
   estado: "invitado";
 }
 
+/** Eventos y sync: contrato del pull incremental y del push de mutaciones. */
+
+export type TipoEvento = "toma" | "pañal" | "sueño";
+export type SubtipoToma = "pecho" | "biberón";
+export type LadoPecho = "izq" | "der" | "ambos";
+export type ContenidoBiberon = "leche_materna" | "fórmula";
+export type ContenidoPanal = "pis" | "popo" | "ambos";
+export type LugarSueño = "cuna" | "coche" | "pecho" | "otro";
+
+/** `datos` versionado por tipo/subtipo, con la forma canónica del spec. */
+export type DatosEvento =
+  | { lado: LadoPecho }
+  | { volumen_ml: number; contenido: ContenidoBiberon }
+  | { contenido: ContenidoPanal }
+  | { lugar?: LugarSueño; fin_estimado: boolean };
+
+export interface FilaEvento extends MetadatosSync {
+  id: string;
+  hogar_id: string;
+  bebe_id: string;
+  tipo: TipoEvento;
+  subtipo: SubtipoToma | null;
+  /** Hora real con precisión de minuto, en UTC (ISO 8601). */
+  ocurrido_en: string;
+  /** Solo intervalos; null = fin abierto (sueño en curso o sin duración). */
+  termina_en: string | null;
+  datos: DatosEvento;
+  nota: string | null;
+  registrado_por: string;
+  editado_en: string | null;
+  editado_por: string | null;
+  anulado_en: string | null;
+  anulado_por: string | null;
+}
+
+export interface RespuestaPullEventos {
+  version_esquema: number;
+  cursor: number;
+  eventos: FilaEvento[];
+}
+
+/** Intenciones tipadas del outbox; el servidor las aplica en el push. */
+export type Mutacion =
+  | { id: string; tipo: "crear_evento"; hogar_id: string; evento: FilaEvento }
+  | {
+      id: string;
+      tipo: "cerrar_sueno";
+      hogar_id: string;
+      evento_id: string;
+      termina_en: string;
+      fin_estimado: boolean;
+    }
+  | {
+      id: string;
+      tipo: "anular_evento";
+      hogar_id: string;
+      evento_id: string;
+      anulado_en: string;
+      anulado_por: string;
+    }
+  | { id: string; tipo: "reabrir_sueno"; hogar_id: string; evento_id: string };
+
+export interface ResultadoMutacion {
+  id: string;
+  estado: "aceptada" | "rechazada";
+  /** Fila canónica devuelta por el servidor cuando la mutación fue aceptada. */
+  evento?: FilaEvento;
+  motivo?: string;
+}
+
 export type CodigoErrorServidor =
   | "sin-conexion"
   | "alta-cerrada"
@@ -128,4 +198,8 @@ export interface Servidor {
   datosDeInvitacion(token: string): Promise<DatosInvitacion | null>;
   /** Acepta la invitación: define la contraseña, activa la membresía y registra el nombre. */
   aceptarInvitacion(token: string, contrasena: string, nombre: string): Promise<Sesion>;
+  /** Pull de eventos: sin cursor (0) snapshot completo; con cursor, cambios incluyendo tombstones. */
+  pullEventos(cursor: number): Promise<RespuestaPullEventos>;
+  /** Push de mutaciones tipadas del outbox; cada una se resuelve de forma idempotente. */
+  pushEventos(mutaciones: Mutacion[]): Promise<ResultadoMutacion[]>;
 }

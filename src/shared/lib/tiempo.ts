@@ -55,3 +55,13 @@ export function esFechaLocal(fecha: string): boolean {
 export function formatearFecha(fecha: string): string {
   return formateadorFecha.format(new Date(`${fecha}T00:00:00Z`));
 }
+
+/** Duración legible en español rioplatense: "45 min", "2 h", "2 h 15 min". */
+export function duracionCorta(minutos: number): string {
+  const total = Math.max(0, Math.round(minutos));
+  const horas = Math.floor(total / 60);
+  const minutosResto = total % 60;
+  if (horas === 0) return `${minutosResto} min`;
+  if (minutosResto === 0) return `${horas} h`;
+  return `${horas} h ${minutosResto} min`;
+}

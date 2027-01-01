@@ -1,0 +1,153 @@
+import type { BaseLocal } from "./base-local";
+import type { Reloj } from "./reloj";
+import { ErrorServidor, type Servidor } from "./servidor";
+
+export interface EstadoSincronizacion {
+  sincronizando: boolean;
+  /** Intenciones pendientes de viajar al servidor. */
+  pendientes: number;
+  ultimaSync: Date | null;
+  /** Código del último intento fallido; null si el último intento salió bien. */
+  error: string | null;
+}
+
+export interface DependenciasSincronizacion {
+  base: BaseLocal;
+  servidor: Servidor;
+  reloj: Reloj;
+  /** Separación del sync periódico con la app abierta. */
+  intervaloMs?: number;
+}
+
+export interface MotorSincronizacion {
+  /** Push del outbox y pull incremental; un fallo de red nunca se propaga. */
+  sincronizar(): Promise<void>;
+  /** Disparadores: apertura, volver a primer plano, reconexión y período. */
+  iniciar(): void;
+  detener(): void;
+  observar(fn: (estado: EstadoSincronizacion) => void): () => void;
+  estado(): EstadoSincronizacion;
+}
+
+const INTERVALO_POR_DEFECTO_MS = 60_000;
+
+/**
+ * Motor de sync de eventos: empuja el outbox y jala los cambios del servidor
+ * con su cursor propio. Todo se aplica sobre la réplica local (Dexie) y los
+ * fallos de red quedan visibles en el estado sin bloquear la UI.
+ */
+export function crearMotorSincronizacion(deps: DependenciasSincronizacion): MotorSincronizacion {
+  let estado: EstadoSincronizacion = {
+    sincronizando: false,
+    pendientes: 0,
+    ultimaSync: null,
+    error: null,
+  };
+  const observadores = new Set<(estado: EstadoSincronizacion) => void>();
+  let enCurso: Promise<void> | null = null;
+  let limpiadores: (() => void)[] = [];
+
+  function cambiar(cambio: Partial<EstadoSincronizacion>) {
+    estado = { ...estado, ...cambio };
+    for (const fn of observadores) fn(estado);
+  }
+
+  async function contarPendientes() {
+    return deps.base.outbox.where("estado").equals("pendiente").count();
+  }
+
+  /** Empuja el outbox en orden; cada resultado se aplica sobre la réplica. */
+  async function empujar() {
+    const filas = await deps.base.outbox.where("estado").equals("pendiente").toArray();
+    if (filas.length === 0) return;
+    filas.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id.localeCompare(b.id));
+    try {
+      const resultados = await deps.servidor.pushEventos(filas.map((f) => f.mutacion));
+      await deps.base.transaction("rw", [deps.base.eventos, deps.base.outbox], async () => {
+        for (const resultado of resultados) {
+          if (resultado.estado === "aceptada") {
+            await deps.base.outbox.delete(resultado.id);
+            // La fila canónica reemplaza a la provisional (mismo id).
+            if (resultado.evento) await deps.base.eventos.put(resultado.evento);
+          } else {
+            const fila = filas.find((f) => f.id === resultado.id);
+            if (fila) {
+              await deps.base.outbox.put({ ...fila, estado: "rechazada", motivo: resultado.motivo });
+            }
+          }
+        }
+      });
+    } catch (e) {
+      // Fallo de red o de servidor: la intención queda pendiente y se cuenta
+      // el intento para que el outbox lo informe.
+      await deps.base.outbox.bulkPut(
+        filas.map((f) => ({ ...f, intentos: f.intentos + 1 })),
+      );
+      throw e;
+    }
+  }
+
+  /** Jala los cambios (incluye tombstones) desde el cursor propio de eventos. */
+  async function jalar() {
+    const fila = await deps.base.sync.get("eventos");
+    const cursor = fila?.clave === "eventos" ? fila.cursor : 0;
+    const respuesta = await deps.servidor.pullEventos(cursor);
+    await deps.base.transaction("rw", [deps.base.eventos, deps.base.sync], async () => {
+      if (respuesta.eventos.length > 0) await deps.base.eventos.bulkPut(respuesta.eventos);
+      await deps.base.sync.put({ clave: "eventos", cursor: respuesta.cursor });
+    });
+  }
+
+  function sincronizar(): Promise<void> {
+    if (enCurso) return enCurso;
+    enCurso = (async () => {
+      cambiar({ sincronizando: true });
+      try {
+        await empujar();
+        await jalar();
+        cambiar({ error: null, ultimaSync: deps.reloj.ahora() });
+      } catch (e) {
+        cambiar({ error: e instanceof ErrorServidor ? e.codigo : "desconocido" });
+      } finally {
+        cambiar({ sincronizando: false, pendientes: await contarPendientes() });
+        enCurso = null;
+      }
+    })();
+    return enCurso;
+  }
+
+  function iniciar() {
+    detener();
+    void sincronizar();
+    const alVisibilidad = () => {
+      if (document.visibilityState === "visible") void sincronizar();
+    };
+    const alRecobrarRed = () => void sincronizar();
+    document.addEventListener("visibilitychange", alVisibilidad);
+    window.addEventListener("online", alRecobrarRed);
+    const id = setInterval(() => void sincronizar(), deps.intervaloMs ?? INTERVALO_POR_DEFECTO_MS);
+    limpiadores = [
+      () => document.removeEventListener("visibilitychange", alVisibilidad),
+      () => window.removeEventListener("online", alRecobrarRed),
+      () => clearInterval(id),
+    ];
+  }
+
+  function detener() {
+    for (const limpiar of limpiadores) limpiar();
+    limpiadores = [];
+  }
+
+  function observar(fn: (estado: EstadoSincronizacion) => void) {
+    observadores.add(fn);
+    return () => observadores.delete(fn);
+  }
+
+  return {
+    sincronizar,
+    iniciar,
+    detener,
+    observar,
+    estado: () => estado,
+  };
+}
