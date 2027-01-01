@@ -4,6 +4,17 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// jsdom no implementa <dialog>.showModal/close; se emula lo mínimo para que
+// el selector corto del registro rápido pueda abrirse en las pruebas.
+if (!HTMLDialogElement.prototype.showModal) {
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+    this.removeAttribute("open");
+  };
+}
 import { generarUuid } from "../platform/ids";
 import type { Servidor } from "../platform/servidor";
 import { crearServidorFalso } from "../platform/servidor-falso";

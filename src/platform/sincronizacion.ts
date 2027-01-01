@@ -1,5 +1,6 @@
-import type { BaseLocal } from "./base-local";
+import type { BaseLocal, FilaOutbox } from "./base-local";
 import type { Reloj } from "./reloj";
+import type { FilaEvento } from "./servidor";
 import { ErrorServidor, type Servidor } from "./servidor";
 
 export interface EstadoSincronizacion {
@@ -63,19 +64,26 @@ export function crearMotorSincronizacion(deps: DependenciasSincronizacion): Moto
     filas.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id.localeCompare(b.id));
     try {
       const resultados = await deps.servidor.pushEventos(filas.map((f) => f.mutacion));
-      await deps.base.transaction("rw", [deps.base.eventos, deps.base.outbox], async () => {
-        for (const resultado of resultados) {
-          if (resultado.estado === "aceptada") {
-            await deps.base.outbox.delete(resultado.id);
-            // La fila canónica reemplaza a la provisional (mismo id).
-            if (resultado.evento) await deps.base.eventos.put(resultado.evento);
-          } else {
-            const fila = filas.find((f) => f.id === resultado.id);
-            if (fila) {
-              await deps.base.outbox.put({ ...fila, estado: "rechazada", motivo: resultado.motivo });
-            }
-          }
+      // Se resuelven primero en memoria y después se aplican en lote: sin
+      // esperas dentro del bucle ni búsquedas lineales por resultado.
+      const porId = new Map(filas.map((f) => [f.id, f]));
+      const borrar: string[] = [];
+      const canonicos: FilaEvento[] = [];
+      const rechazar: FilaOutbox[] = [];
+      for (const resultado of resultados) {
+        if (resultado.estado === "aceptada") {
+          borrar.push(resultado.id);
+          // La fila canónica reemplaza a la provisional (mismo id).
+          if (resultado.evento) canonicos.push(resultado.evento);
+        } else {
+          const fila = porId.get(resultado.id);
+          if (fila) rechazar.push({ ...fila, estado: "rechazada", motivo: resultado.motivo });
         }
+      }
+      await deps.base.transaction("rw", [deps.base.eventos, deps.base.outbox], async () => {
+        if (borrar.length > 0) await deps.base.outbox.bulkDelete(borrar);
+        if (canonicos.length > 0) await deps.base.eventos.bulkPut(canonicos);
+        if (rechazar.length > 0) await deps.base.outbox.bulkPut(rechazar);
       });
     } catch (e) {
       // Fallo de red o de servidor: la intención queda pendiente y se cuenta

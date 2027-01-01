@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ContenidoBiberon, ContenidoPanal, LadoPecho } from "../../../platform/servidor";
 import type { ConfiguracionPanal, ConfiguracionToma } from "../application/eventos";
 import type { TipoRapido } from "../hooks/use-registro-rapido";
@@ -39,6 +39,13 @@ export function SelectorCorto({
   const [volumen, setVolumen] = useState("120");
   const [contenidoBiberon, setContenidoBiberon] = useState<ContenidoBiberon>("leche_materna");
   const [errorVolumen, setErrorVolumen] = useState<string | null>(null);
+  const refDialogo = useRef<HTMLDialogElement>(null);
+
+  // El diálogo nativo atrapa el foco y devuelve el foco al cancelar; Esc
+  // pasa por el mismo camino que el botón Cancelar.
+  useEffect(() => {
+    refDialogo.current?.showModal();
+  }, []);
 
   const confirmarBiberon = () => {
     const ml = Number(volumen);
@@ -50,11 +57,14 @@ export function SelectorCorto({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={refDialogo}
       aria-label={tipo === "toma" ? "Configurar toma" : "Configurar pañal"}
-      className="fixed inset-0 z-30 flex items-end justify-center bg-texto/40 md:items-center"
+      onCancel={(e) => {
+        e.preventDefault();
+        onCancelar();
+      }}
+      className="inset-0 m-0 flex h-full w-full max-w-none items-end justify-center bg-transparent p-0 backdrop:bg-texto/40 md:items-center"
     >
       <div className="w-full max-w-md rounded-t-2xl bg-superficie p-5 md:rounded-2xl">
         {tipo === "pañal" && (
@@ -163,6 +173,6 @@ export function SelectorCorto({
           </button>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }
