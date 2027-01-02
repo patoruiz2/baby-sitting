@@ -1,6 +1,10 @@
 import {
   ErrorServidor,
   type FilaEvento,
+  type FilaMarcadorDia,
+  type FilaPasoDia,
+  type FilaPasoPlantilla,
+  type FilaRutina,
   type Mutacion,
   type RespuestaPull,
   type ResultadoMutacion,
@@ -22,6 +26,59 @@ export function crearServidorFalso() {
   /** Estado compartido de eventos entre dispositivos, como la fila del hogar. */
   const eventos = new Map<string, FilaEvento>();
   let secuenciaEventos = 3;
+
+  /** Estado compartido de rutina (ticket-05), con el mismo patrón. */
+  const rutinas = new Map<string, FilaRutina>();
+  const pasosPlantilla = new Map<string, FilaPasoPlantilla>();
+  const marcadoresDia = new Map<string, FilaMarcadorDia>();
+  const pasosDia = new Map<string, FilaPasoDia>();
+  let secuenciaMarcadores = 0;
+
+  /** Clave lógica de materialización: `(hogar, bebé, fecha, clave_origen)`. */
+  const claveMaterializacion = (p: FilaPasoDia) =>
+    `${p.hogar_id}|${p.bebe_id}|${p.fecha}|${p.clave_origen}`;
+
+  /** Un día de la semana ya usado por otra rutina activa del mismo bebé. */
+  function diaSolapado(rutina: FilaRutina): boolean {
+    for (const otra of rutinas.values()) {
+      if (
+        otra.id !== rutina.id &&
+        otra.hogar_id === rutina.hogar_id &&
+        otra.bebe_id === rutina.bebe_id &&
+        otra.eliminado_en === null &&
+        otra.dias_semana.some((d) => rutina.dias_semana.includes(d))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function rutinasValidas(rutina: FilaRutina): boolean {
+    if (
+      rutina.dias_semana.length === 0 ||
+      rutina.dias_semana.some((d) => !Number.isInteger(d) || d < 1 || d > 7) ||
+      new Set(rutina.dias_semana).size !== rutina.dias_semana.length
+    ) {
+      return false;
+    }
+    return !diaSolapado(rutina);
+  }
+
+  function pasosValidos(paso: FilaPasoPlantilla): boolean {
+    if (
+      !["toma", "pañal", "sueño", "salud", "crecimiento", "nota"].includes(paso.tipo) ||
+      ![30, 60, 90].includes(paso.tolerancia_min) ||
+      !/^[0-9]{2}:[0-9]{2}$/.test(paso.hora)
+    ) {
+      return false;
+    }
+    if (paso.tipo === "toma") return paso.subtipo_esperado === null || ["pecho", "biberón"].includes(paso.subtipo_esperado);
+    if (paso.tipo === "salud") {
+      return paso.subtipo_esperado === null || ["medicación", "temperatura", "síntoma"].includes(paso.subtipo_esperado);
+    }
+    return paso.subtipo_esperado === null;
+  }
 
   /** Valida la forma del `datos` según tipo/subtipo, como `evento_valido` en servidor. */
   function datosValidos(evento: FilaEvento): boolean {
@@ -259,6 +316,247 @@ export function crearServidorFalso() {
             });
             break;
           }
+
+          // --- Rutina (ticket-05): mismas invariantes que el servidor real.
+
+          case "crear_rutina": {
+            const existente = rutinas.get(mutacion.rutina.id);
+            if (existente) {
+              resultados.push({ id: mutacion.id, estado: "aceptada", rutinas: [structuredClone(existente)] });
+              break;
+            }
+            if (!rutinasValidas(mutacion.rutina)) throw new ErrorServidor("datos-invalidos");
+            rutinas.set(mutacion.rutina.id, { ...mutacion.rutina, ...meta(++secuenciaEventos) });
+            resultados.push({
+              id: mutacion.id,
+              estado: "aceptada",
+              rutinas: [structuredClone(rutinas.get(mutacion.rutina.id)!)],
+            });
+            break;
+          }
+          case "actualizar_rutina": {
+            const fila = rutinas.get(mutacion.rutina_id);
+            if (!fila || fila.eliminado_en !== null) throw new ErrorServidor("error-servidor");
+            const actualizada: FilaRutina = {
+              ...fila,
+              nombre: mutacion.nombre,
+              dias_semana: [...mutacion.dias_semana],
+              ...meta(++secuenciaEventos),
+            };
+            if (!rutinasValidas(actualizada)) throw new ErrorServidor("datos-invalidos");
+            rutinas.set(mutacion.rutina_id, actualizada);
+            resultados.push({ id: mutacion.id, estado: "aceptada", rutinas: [structuredClone(actualizada)] });
+            break;
+          }
+          case "eliminar_rutina": {
+            const fila = rutinas.get(mutacion.rutina_id);
+            if (!fila) throw new ErrorServidor("error-servidor");
+            rutinas.set(mutacion.rutina_id, {
+              ...fila,
+              eliminado_en: mutacion.eliminado_en,
+              eliminado_por: mutacion.eliminado_por,
+              ...meta(++secuenciaEventos),
+            });
+            resultados.push({
+              id: mutacion.id,
+              estado: "aceptada",
+              rutinas: [structuredClone(rutinas.get(mutacion.rutina_id)!)],
+            });
+            break;
+          }
+          case "crear_paso_plantilla": {
+            const existente = pasosPlantilla.get(mutacion.paso.id);
+            if (existente) {
+              resultados.push({
+                id: mutacion.id,
+                estado: "aceptada",
+                pasos_plantilla: [structuredClone(existente)],
+              });
+              break;
+            }
+            if (!pasosValidos(mutacion.paso)) throw new ErrorServidor("datos-invalidos");
+            pasosPlantilla.set(mutacion.paso.id, { ...mutacion.paso, ...meta(++secuenciaEventos) });
+            resultados.push({
+              id: mutacion.id,
+              estado: "aceptada",
+              pasos_plantilla: [structuredClone(pasosPlantilla.get(mutacion.paso.id)!)],
+            });
+            break;
+          }
+          case "actualizar_paso_plantilla": {
+            const fila = pasosPlantilla.get(mutacion.paso_id);
+            if (!fila || fila.eliminado_en !== null) throw new ErrorServidor("error-servidor");
+            const actualizado: FilaPasoPlantilla = {
+              ...fila,
+              ...(mutacion.tipo_evento !== undefined ? { tipo: mutacion.tipo_evento } : {}),
+              ...(mutacion.subtipo_esperado !== undefined
+                ? { subtipo_esperado: mutacion.subtipo_esperado }
+                : {}),
+              ...(mutacion.hora !== undefined ? { hora: mutacion.hora } : {}),
+              ...(mutacion.duracion_min !== undefined ? { duracion_min: mutacion.duracion_min } : {}),
+              ...(mutacion.etiqueta !== undefined ? { etiqueta: mutacion.etiqueta } : {}),
+              ...(mutacion.orden !== undefined ? { orden: mutacion.orden } : {}),
+              ...(mutacion.tolerancia_min !== undefined ? { tolerancia_min: mutacion.tolerancia_min } : {}),
+              ...(mutacion.avisar !== undefined ? { avisar: mutacion.avisar } : {}),
+              ...meta(++secuenciaEventos),
+            };
+            if (!pasosValidos(actualizado)) throw new ErrorServidor("datos-invalidos");
+            pasosPlantilla.set(mutacion.paso_id, actualizado);
+            resultados.push({
+              id: mutacion.id,
+              estado: "aceptada",
+              pasos_plantilla: [structuredClone(actualizado)],
+            });
+            break;
+          }
+          case "eliminar_paso_plantilla": {
+            const fila = pasosPlantilla.get(mutacion.paso_id);
+            if (!fila) throw new ErrorServidor("error-servidor");
+            pasosPlantilla.set(mutacion.paso_id, {
+              ...fila,
+              eliminado_en: mutacion.eliminado_en,
+              eliminado_por: mutacion.eliminado_por,
+              ...meta(++secuenciaEventos),
+            });
+            resultados.push({
+              id: mutacion.id,
+              estado: "aceptada",
+              pasos_plantilla: [structuredClone(pasosPlantilla.get(mutacion.paso_id)!)],
+            });
+            break;
+          }
+          case "materializar_dia": {
+            // Idempotente por clave lógica: lo que ya existe se devuelve sin
+            // duplicar; lo que falta se inserta con su snapshot.
+            const aceptados: FilaPasoDia[] = [];
+            for (const paso of mutacion.pasos) {
+              const existente = [...pasosDia.values()].find(
+                (p) => claveMaterializacion(p) === claveMaterializacion(paso),
+              );
+              if (existente) {
+                aceptados.push(existente);
+                continue;
+              }
+              pasosDia.set(paso.id, { ...paso, ...meta(++secuenciaEventos) });
+              aceptados.push(pasosDia.get(paso.id)!);
+            }
+            const fecha = mutacion.fecha;
+            const hogarId = mutacion.hogar_id;
+            const bebeId = mutacion.pasos[0]?.bebe_id ?? "";
+            const claveMarcador = `${hogarId}|${bebeId}|${fecha}`;
+            const existenteMarcador = marcadoresDia.get(claveMarcador);
+            let marcador: FilaMarcadorDia;
+            if (existenteMarcador) {
+              marcador = existenteMarcador;
+            } else {
+              const secuencia = ++secuenciaMarcadores;
+              marcador = {
+                hogar_id: hogarId,
+                bebe_id: bebeId,
+                fecha,
+                ...meta(secuencia),
+              };
+              marcadoresDia.set(claveMarcador, marcador);
+            }
+            resultados.push({
+              id: mutacion.id,
+              estado: "aceptada",
+              marcadores_dia: [marcador],
+              pasos_dia: aceptados.map((p) => structuredClone(p)),
+            });
+            break;
+          }
+          case "vincular_paso_dia": {
+            const paso = pasosDia.get(mutacion.paso_dia_id);
+            if (!paso) throw new ErrorServidor("error-servidor");
+            if (mutacion.evento_id === null) {
+              if (paso.evento_id === null) {
+                // Ya desvinculado: idempotente.
+                resultados.push({
+                  id: mutacion.id,
+                  estado: "aceptada",
+                  pasos_dia: [structuredClone(paso)],
+                });
+                break;
+              }
+              pasosDia.set(mutacion.paso_dia_id, {
+                ...paso,
+                evento_id: null,
+                ...meta(++secuenciaEventos),
+              });
+            } else {
+              const evento = eventos.get(mutacion.evento_id);
+              if (!evento || evento.anulado_en !== null) throw new ErrorServidor("error-servidor");
+              // Un evento pertenece a lo sumo a un paso del día.
+              const yaVinculado = [...pasosDia.values()].find(
+                (p) => p.evento_id === mutacion.evento_id && p.id !== paso.id,
+              );
+              if (yaVinculado) throw new ErrorServidor("datos-invalidos");
+              pasosDia.set(mutacion.paso_dia_id, {
+                ...paso,
+                evento_id: mutacion.evento_id,
+                ...meta(++secuenciaEventos),
+              });
+            }
+            resultados.push({
+              id: mutacion.id,
+              estado: "aceptada",
+              pasos_dia: [structuredClone(pasosDia.get(mutacion.paso_dia_id)!)],
+            });
+            break;
+          }
+          case "marcar_no_ocurrio": {
+            const paso = pasosDia.get(mutacion.paso_dia_id);
+            if (!paso) throw new ErrorServidor("error-servidor");
+            pasosDia.set(mutacion.paso_dia_id, {
+              ...paso,
+              no_ocurrio_en: mutacion.no_ocurrio_en,
+              no_ocurrio_por: mutacion.no_ocurrio_por,
+              ...meta(++secuenciaEventos),
+            });
+            resultados.push({
+              id: mutacion.id,
+              estado: "aceptada",
+              pasos_dia: [structuredClone(pasosDia.get(mutacion.paso_dia_id)!)],
+            });
+            break;
+          }
+          case "aplicar_plantilla_a_dia": {
+            // Solo parchea pasos sin evento vinculado ni marca (D4); los
+            // pasos nuevos del lote se insertan con snapshot.
+            const aceptados: FilaPasoDia[] = [];
+            for (const paso of mutacion.pasos) {
+              const existente = [...pasosDia.values()].find(
+                (p) => claveMaterializacion(p) === claveMaterializacion(paso),
+              );
+              if (existente) {
+                if (existente.evento_id !== null || existente.no_ocurrio_en !== null) {
+                  aceptados.push(existente);
+                  continue;
+                }
+                const parcheado: FilaPasoDia = {
+                  ...existente,
+                  ...paso,
+                  id: existente.id,
+                  evento_id: existente.evento_id,
+                  no_ocurrio_en: existente.no_ocurrio_en,
+                  no_ocurrio_por: existente.no_ocurrio_por,
+                  ...meta(++secuenciaEventos),
+                };
+                pasosDia.set(existente.id, parcheado);
+                aceptados.push(parcheado);
+                continue;
+              }
+              pasosDia.set(paso.id, { ...paso, ...meta(++secuenciaEventos) });
+              aceptados.push(pasosDia.get(paso.id)!);
+            }
+            resultados.push({
+              id: mutacion.id,
+              estado: "aceptada",
+              pasos_dia: aceptados.map((p) => structuredClone(p)),
+            });
+            break;
+          }
         }
       } catch (e) {
         resultados.push({
@@ -434,8 +732,36 @@ export function crearServidorFalso() {
         const cambios = [...eventos.values()]
           .filter((e) => cursor <= 0 || e.secuencia > cursor)
           .sort((a, b) => a.secuencia - b.secuencia);
-        const maximo = [...eventos.values()].reduce((m, e) => Math.max(m, e.secuencia), 0);
-        return { version_esquema: 2, cursor: Math.max(cursor, maximo), eventos: structuredClone(cambios) };
+        // Sección de rutina del mismo canal y cursor (D1): el cliente aplica
+        // eventos antes que pasos_dia, así los vínculos llegan después.
+        const rutinasCambios = [...rutinas.values()]
+          .filter((r) => cursor <= 0 || r.secuencia > cursor)
+          .sort((a, b) => a.secuencia - b.secuencia);
+        const pasosCambios = [...pasosPlantilla.values()]
+          .filter((p) => cursor <= 0 || p.secuencia > cursor)
+          .sort((a, b) => a.secuencia - b.secuencia);
+        const pasosDiaCambios = [...pasosDia.values()]
+          .filter((p) => cursor <= 0 || p.secuencia > cursor)
+          .sort((a, b) => a.secuencia - b.secuencia);
+        const marcadoresCambios = [...marcadoresDia.values()]
+          .filter((m) => cursor <= 0 || m.secuencia > cursor)
+          .sort((a, b) => a.secuencia - b.secuencia);
+        const maximo = [
+          [...eventos.values()].reduce((m, e) => Math.max(m, e.secuencia), 0),
+          [...rutinas.values()].reduce((m, r) => Math.max(m, r.secuencia), 0),
+          [...pasosPlantilla.values()].reduce((m, p) => Math.max(m, p.secuencia), 0),
+          [...pasosDia.values()].reduce((m, p) => Math.max(m, p.secuencia), 0),
+          [...marcadoresDia.values()].reduce((m, d) => Math.max(m, d.secuencia), 0),
+        ].reduce((m, v) => Math.max(m, v), 0);
+        return {
+          version_esquema: 3,
+          cursor: Math.max(cursor, maximo),
+          eventos: structuredClone(cambios),
+          rutinas: structuredClone(rutinasCambios),
+          pasos_plantilla: structuredClone(pasosCambios),
+          marcadores_dia: structuredClone(marcadoresCambios),
+          pasos_dia: structuredClone(pasosDiaCambios),
+        };
       },
       async pushEventos(mutaciones) {
         if (!sesion || !estado) throw new ErrorServidor("sin-membresia");

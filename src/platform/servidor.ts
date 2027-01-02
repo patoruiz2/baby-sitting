@@ -133,10 +133,109 @@ export interface FilaEvento extends MetadatosSync {
   anulado_por: string | null;
 }
 
+/** Tolerancias de un paso de rutina, en minutos (default 60). */
+export type ToleranciaRutina = 30 | 60 | 90;
+
+/**
+ * Estado derivado de un paso del día (ticket-05, D5): no se almacena como
+ * columna, se deriva en lectura de (`evento_id`, `no_ocurrio_en`,
+ * `hora + tolerancia` contra el reloj y la zona del hogar).
+ * - `esperando`: ahora < instante del paso + tolerancia, sin evento ni marca.
+ * - `cumplido`: `evento_id` apunta a un evento no anulado.
+ * - `no ocurrió`: hay marca `no_ocurrio_en` (manual).
+ * - `sin registro`: venció `hora + tolerancia` sin evento ni marca.
+ */
+export type EstadoPaso = "esperando" | "cumplido" | "sin registro" | "no ocurrió";
+
+/** Fila de rutina: plantilla de pasos para un conjunto de días de la semana. */
+export interface FilaRutina extends MetadatosSync {
+  id: string;
+  hogar_id: string;
+  bebe_id: string;
+  /** Nombre visible opcional (p. ej. "Semana", "Finde"). */
+  nombre: string | null;
+  /** Días ISO 1 (lunes) a 7 (domingo), sin repetidos; un día pertenece a
+   *  lo sumo una rutina por bebé (lo validan UI y servidor). */
+  dias_semana: number[];
+  /** Tombstone de borrado lógico: las plantillas se borran, no se destruyen. */
+  eliminado_en: string | null;
+  eliminado_por: string | null;
+}
+
+/** Paso de plantilla: describe qué se espera, no un hecho. */
+export interface FilaPasoPlantilla extends MetadatosSync {
+  id: string;
+  rutina_id: string;
+  hogar_id: string;
+  bebe_id: string;
+  /** Tipo de evento esperado. */
+  tipo: TipoEvento;
+  /** Subtipo esperado opcional; si está, el emparejamiento exige coincidir. */
+  subtipo_esperado: SubtipoEvento;
+  /** Hora local de reloj de pared (`HH:MM`), sin zona: el instante se deriva
+   *  con la fecha + la zona horaria del hogar (un cambio de zona o DST la
+   *  reinterpretan de forma coherente). */
+  hora: string;
+  /** Duración informativa opcional, en minutos. */
+  duracion_min: number | null;
+  /** Etiqueta libre opcional. */
+  etiqueta: string | null;
+  /** Orden dentro de la rutina. */
+  orden: number;
+  tolerancia_min: ToleranciaRutina;
+  /** Aviso opt-in por paso (el envío vive en la feature notificaciones). */
+  avisar: boolean;
+  eliminado_en: string | null;
+  eliminado_por: string | null;
+}
+
+/** Marcador de día: existe aunque el día haya quedado sin pasos; prueba de
+ *  que la fecha ya fue abierta y la plantilla posterior no la reescribe.
+ *  Se crea una sola vez (idempotente), pero viaja con secuencia como el
+ *  resto del canal para que el pull incremental lo entregue. */
+export interface FilaMarcadorDia extends MetadatosSync {
+  hogar_id: string;
+  bebe_id: string;
+  /** Fecha local `AAAA-MM-DD` (el día corta a la medianoche local del hogar). */
+  fecha: string;
+}
+
+/** Paso del día: snapshot materializado de un paso de plantilla. El vínculo
+ *  vive acá (`evento_id`); el evento nunca guarda `paso_id`. */
+export interface FilaPasoDia extends MetadatosSync {
+  id: string;
+  hogar_id: string;
+  bebe_id: string;
+  fecha: string;
+  /** Identificador del paso de plantilla de origen (clave de idempotencia
+   *  junto con `(hogar, bebé, fecha)`). */
+  clave_origen: string;
+  tipo: TipoEvento;
+  subtipo_esperado: SubtipoEvento;
+  hora: string;
+  duracion_min: number | null;
+  etiqueta: string | null;
+  orden: number;
+  tolerancia_min: ToleranciaRutina;
+  avisar: boolean;
+  /** Evento vinculado a lo sumo a un paso; null = sin vínculo. */
+  evento_id: string | null;
+  /** Marca manual "no ocurrió" (distinta de "sin registro"). */
+  no_ocurrio_en: string | null;
+  no_ocurrio_por: string | null;
+}
+
 export interface RespuestaPullEventos {
   version_esquema: number;
   cursor: number;
   eventos: FilaEvento[];
+  /** Secciones de rutina del mismo canal y cursor (ticket-05, D1). El
+   *  cliente las aplica después de los eventos: los vínculos `evento_id`
+   *  llegan después que los eventos que referencian. */
+  rutinas: FilaRutina[];
+  pasos_plantilla: FilaPasoPlantilla[];
+  marcadores_dia: FilaMarcadorDia[];
+  pasos_dia: FilaPasoDia[];
 }
 
 /** Intenciones tipadas del outbox; el servidor las aplica en el push.
@@ -174,6 +273,101 @@ export type Mutacion =
       nota?: string | null;
       editado_en: string;
       editado_por: string;
+    }
+  // --- Rutina (ticket-05): plantillas, materialización y estados del paso.
+  /** Alta de una rutina; `dias_semana` ISO 1-7 sin repetidos ni solapamiento
+   *  por bebé (el servidor lo valida con un trigger). */
+  | {
+      id: string;
+      tipo: "crear_rutina";
+      hogar_id: string;
+      rutina: FilaRutina;
+    }
+  /** Edición de la plantilla (nombre y días); nunca reescribe pasos del día
+   *  ya materializados: solo afecta fechas futuras no abiertas. */
+  | {
+      id: string;
+      tipo: "actualizar_rutina";
+      hogar_id: string;
+      rutina_id: string;
+      nombre: string | null;
+      dias_semana: number[];
+    }
+  | {
+      id: string;
+      tipo: "eliminar_rutina";
+      hogar_id: string;
+      rutina_id: string;
+      eliminado_en: string;
+      eliminado_por: string;
+    }
+  | {
+      id: string;
+      tipo: "crear_paso_plantilla";
+      hogar_id: string;
+      paso: FilaPasoPlantilla;
+    }
+  /** Parche de un paso de plantilla: solo los campos presentes. El tipo se
+   *  parchea como `tipo_evento` porque `tipo` ya es el discriminador. */
+  | {
+      id: string;
+      tipo: "actualizar_paso_plantilla";
+      hogar_id: string;
+      paso_id: string;
+      tipo_evento?: TipoEvento;
+      subtipo_esperado?: SubtipoEvento | null;
+      hora?: string;
+      duracion_min?: number | null;
+      etiqueta?: string | null;
+      orden?: number;
+      tolerancia_min?: ToleranciaRutina;
+      avisar?: boolean;
+    }
+  | {
+      id: string;
+      tipo: "eliminar_paso_plantilla";
+      hogar_id: string;
+      paso_id: string;
+      eliminado_en: string;
+      eliminado_por: string;
+    }
+  /** Materialización idempotente de una fecha: el servidor inserta el
+   *  marcador y los pasos con snapshot (`on conflict do nothing` por
+   *  `(hogar, bebé, fecha, clave_origen)`) y devuelve las filas canónicas. */
+  | {
+      id: string;
+      tipo: "materializar_dia";
+      hogar_id: string;
+      fecha: string;
+      pasos: FilaPasoDia[];
+    }
+  /** Vincula o desvincula (`evento_id: null`) un paso del día. El servidor
+   *  rechaza un evento ya vinculado a otro paso y un evento anulado. */
+  | {
+      id: string;
+      tipo: "vincular_paso_dia";
+      hogar_id: string;
+      paso_dia_id: string;
+      evento_id: string | null;
+    }
+  /** Marca o limpia ("no ocurrió" manual; null limpia para el deshacer). */
+  | {
+      id: string;
+      tipo: "marcar_no_ocurrio";
+      hogar_id: string;
+      paso_dia_id: string;
+      no_ocurrio_en: string | null;
+      no_ocurrio_por: string | null;
+    }
+  /** "Aplicar a este día": parchea los pasos de hoy sin evento vinculado ni
+   *  marca con los campos actuales de la plantilla; no elimina pasos de
+   *  plantillas borradas (D4). */
+  | {
+      id: string;
+      tipo: "aplicar_plantilla_a_dia";
+      hogar_id: string;
+      fecha: string;
+      pasos: FilaPasoDia[];
     };
 
 export interface ResultadoMutacion {
@@ -181,6 +375,11 @@ export interface ResultadoMutacion {
   estado: "aceptada" | "rechazada";
   /** Fila canónica devuelta por el servidor cuando la mutación fue aceptada. */
   evento?: FilaEvento;
+  /** Filas canónicas de rutina (aceptadas o ya existentes en un reintento). */
+  rutinas?: FilaRutina[];
+  pasos_plantilla?: FilaPasoPlantilla[];
+  marcadores_dia?: FilaMarcadorDia[];
+  pasos_dia?: FilaPasoDia[];
   motivo?: string;
 }
 
