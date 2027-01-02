@@ -17,6 +17,7 @@ import type {
 } from "../../../platform/servidor";
 import { momentoLocal } from "../../../shared/lib/tiempo";
 import type { ContextoLocal, RepositorioEventos } from "../data/repositorio-eventos";
+import type { PuenteRutina } from "./puente-rutina";
 import {
   ErrorEvento,
   truncarAMinuto,
@@ -86,6 +87,12 @@ export interface DependenciasEventos {
   generarId: GenerarId;
   /** Tras una escritura local: se dispara el sync sin bloquear la UI. */
   alEscribir?: () => void;
+  /**
+   * Puente con la rutina (ticket-05, D2): emparejamiento automático al crear,
+   * desvinculación al anular/deshacer y reemparejamiento al corregir la hora.
+   * Opcional: sin rutina inyectada, los eventos funcionan solos.
+   */
+  rutina?: PuenteRutina;
 }
 
 type DatosSueño = { lugar?: LugarSueño; fin_estimado: boolean };
@@ -135,6 +142,16 @@ export function crearModuloEventos(deps: DependenciasEventos) {
     await repositorio.escribir(filas, mutaciones, reloj.ahora().toISOString());
     notificar();
     deps.alEscribir?.();
+  }
+
+  /**
+   * Escritura de un evento nuevo: guarda y, si hay puente con la rutina
+   * (ticket-05), le pasa el evento para el emparejamiento automático (D8).
+   * El puente nunca escribe eventos: solo enlaza pasos del día.
+   */
+  async function escribirNuevoEvento(evento: FilaEvento, mutaciones: Mutacion[]) {
+    await escribirYNotificar([evento], mutaciones);
+    await deps.rutina?.emparejarEvento(evento);
   }
 
   function nuevaFila(
@@ -259,9 +276,11 @@ export function crearModuloEventos(deps: DependenciasEventos) {
         });
       }
     }
-    // Ticket 05 (rutina): desvincular el paso del día queda como no-op.
-
     await escribirYNotificar(actualizaciones, mutaciones);
+    // Ticket-05 (rutina): al anularse (o deshacerse, que delega acá), el paso
+    // del día vinculado se desvincula; el evento vuelve a quedar libre para
+    // otro emparejamiento.
+    await deps.rutina?.desvincularPorEvento(evento.id);
   }
 
   /**
@@ -269,8 +288,13 @@ export function crearModuloEventos(deps: DependenciasEventos) {
    * o `nota`. `id`, `tipo`, `subtipo`, `registrado_por` y `creado_en` son
    * inmutables: cambiar tipo o subtipo exige anular y crear otro. No se
    * guarda el valor anterior; la fila queda marcada como editada.
+   *
+   * Ticket-05: si se corrige `ocurrido_en` de un evento vinculado a un paso
+   * del día, el puente reempareja: dentro de la tolerancia el vínculo se
+   * mantiene (`null`); fuera, se desvincula y se devuelve el desvío en
+   * minutos (con signo) para que la UI avise al guardar.
    */
-  async function corregirEvento(eventoId: string, parche: ParcheCorreccion): Promise<void> {
+  async function corregirEvento(eventoId: string, parche: ParcheCorreccion): Promise<number | null> {
     const [contexto, filas] = await Promise.all([contextoObligatorio(), repositorio.listar()]);
     const evento = filas.find((e) => e.id === eventoId);
     if (!evento) throw new Error("El evento ya no existe en este dispositivo.");
@@ -347,6 +371,14 @@ export function crearModuloEventos(deps: DependenciasEventos) {
       editado_por: contexto.usuarioId,
     };
     await escribirYNotificar([corregido], [mutacion]);
+    // Ticket-05: solo una corrección de hora puede mover un vínculo de rutina.
+    if (parche.ocurridoEn === undefined) return null;
+    return (
+      (await deps.rutina?.reemparejarPorCorreccion(
+        corregido,
+        new Date(corregido.ocurrido_en),
+      )) ?? null
+    );
   }
 
   return {
@@ -415,7 +447,7 @@ export function crearModuloEventos(deps: DependenciasEventos) {
             ? { lado: config.lado }
             : { volumen_ml: config.volumen_ml, contenido: config.contenido },
       });
-      await escribirYNotificar([evento], mutaciones);
+      await escribirNuevoEvento(evento, mutaciones);
       return { evento, fueCierre: false };
     },
 
@@ -431,7 +463,7 @@ export function crearModuloEventos(deps: DependenciasEventos) {
         subtipo: null,
         datos: { contenido: config.contenido },
       });
-      await escribirYNotificar([evento], mutaciones);
+      await escribirNuevoEvento(evento, mutaciones);
       return { evento, fueCierre: false };
     },
 
@@ -450,7 +482,7 @@ export function crearModuloEventos(deps: DependenciasEventos) {
         datos: datosDeSalud(config),
         nota: opciones.nota,
       });
-      await escribirYNotificar([evento], mutaciones);
+      await escribirNuevoEvento(evento, mutaciones);
       return { evento, fueCierre: false };
     },
 
@@ -481,7 +513,7 @@ export function crearModuloEventos(deps: DependenciasEventos) {
         datos,
         nota: opciones.nota,
       });
-      await escribirYNotificar([evento], mutaciones);
+      await escribirNuevoEvento(evento, mutaciones);
       return { evento, fueCierre: false };
     },
 
@@ -502,7 +534,7 @@ export function crearModuloEventos(deps: DependenciasEventos) {
         subtipo: null,
         datos: { texto: config.texto.trim(), categoria: config.categoria },
       });
-      await escribirYNotificar([evento], mutaciones);
+      await escribirNuevoEvento(evento, mutaciones);
       return { evento, fueCierre: false };
     },
 
@@ -537,14 +569,15 @@ export function crearModuloEventos(deps: DependenciasEventos) {
         subtipo: null,
         datos: { fin_estimado: false },
       });
-      await escribirYNotificar([evento], mutaciones);
+      await escribirNuevoEvento(evento, mutaciones);
       return { evento, fueCierre: false };
     },
 
     /**
      * Deshace la última acción de registro rápido: anula el evento creado con
      * tombstone y revierte sus efectos automáticos (reabre el sueño que había
-     * cerrado). El desvinculo con pasos del día es no-op hasta la rutina.
+     * cerrado). Ticket-05: al delegar en `anularEvento`, también desvincula
+     * el paso del día que el evento hubiera emparejado.
      */
     async deshacer(registro: Registrado): Promise<void> {
       if (registro.fueCierre) {
