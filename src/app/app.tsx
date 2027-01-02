@@ -44,6 +44,7 @@ export function App({ servicios }: { servicios: Servicios }) {
                       reloj={servicios.reloj}
                       modulo={servicios.eventos}
                       motor={servicios.motor}
+                      rutina={servicios.rutina}
                     />
                   </>
                 }
