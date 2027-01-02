@@ -243,8 +243,7 @@ export function crearModuloRutina(deps: DependenciasRutina) {
 
   /** Borrado lógico: los días ya materializados no se tocan (la spec lo manda). */
   async function eliminarRutina(rutinaId: string): Promise<void> {
-    const contexto = await contextoObligatorio();
-    const rutinas = await repositorio.rutinas();
+    const [contexto, rutinas] = await Promise.all([contextoObligatorio(), repositorio.rutinas()]);
     const rutina = rutinas.find(
       (r) => r.id === rutinaId && r.hogar_id === contexto.hogarId && r.eliminado_en === null,
     );
@@ -333,8 +332,7 @@ export function crearModuloRutina(deps: DependenciasRutina) {
   }
 
   async function actualizarPaso(pasoId: string, parche: ParchePaso): Promise<void> {
-    const contexto = await contextoObligatorio();
-    const pasos = await repositorio.pasosPlantilla();
+    const [contexto, pasos] = await Promise.all([contextoObligatorio(), repositorio.pasosPlantilla()]);
     const paso = pasos.find(
       (p) => p.id === pasoId && p.hogar_id === contexto.hogarId && p.eliminado_en === null,
     );
@@ -391,8 +389,7 @@ export function crearModuloRutina(deps: DependenciasRutina) {
 
   /** Borrado lógico del paso: las fechas ya materializadas conservan su snapshot. */
   async function eliminarPaso(pasoId: string): Promise<void> {
-    const contexto = await contextoObligatorio();
-    const pasos = await repositorio.pasosPlantilla();
+    const [contexto, pasos] = await Promise.all([contextoObligatorio(), repositorio.pasosPlantilla()]);
     const paso = pasos.find(
       (p) => p.id === pasoId && p.hogar_id === contexto.hogarId && p.eliminado_en === null,
     );
@@ -710,8 +707,11 @@ export function crearModuloRutina(deps: DependenciasRutina) {
    * solo enlaza. El servidor revalida; aquí se evitan los errores obvios.
    */
   async function vincularManual(pasoId: string, eventoId: string): Promise<void> {
-    const contexto = await contextoObligatorio();
-    const [pasos, eventos] = await Promise.all([repositorio.pasosDia(), deps.eventos.listar()]);
+    const [contexto, pasos, eventos] = await Promise.all([
+      contextoObligatorio(),
+      repositorio.pasosDia(),
+      deps.eventos.listar(),
+    ]);
     const paso = pasos.find(
       (p) => p.id === pasoId && p.hogar_id === contexto.hogarId && p.bebe_id === contexto.bebeId,
     );
@@ -861,6 +861,12 @@ export function crearModuloRutina(deps: DependenciasRutina) {
       if (evento.anulado_en !== null) continue;
       if (evento.hogar_id !== contexto.hogarId || evento.bebe_id !== contexto.bebeId) continue;
       if (momentoLocal(new Date(evento.ocurrido_en), contexto.zonaHoraria).fecha !== fecha) continue;
+      // Secuencial a propósito: `emparejarEvento` relee los pasos en cada vuelta y
+      // enlaza solo si el candidato es único. En paralelo, dos eventos del mismo tipo
+      // verían el mismo paso sin vincular y pelearían por él (invariante criterio 6),
+      // encolando dos mutaciones `vincular_paso_dia` para un mismo paso y haciendo
+      // divergir la réplica del servidor. El orden de las escrituras es el contrato.
+      // react-doctor-disable-next-line react-doctor/async-await-in-loop
       await emparejarEvento(evento);
     }
   }

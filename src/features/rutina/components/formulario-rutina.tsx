@@ -87,7 +87,7 @@ export function FormularioRutina({
 }: Props) {
   const [nombre, setNombre] = useState(rutina?.nombre ?? "");
   const [dias, setDias] = useState<number[]>(rutina?.dias_semana ?? []);
-  const [pasos, setPasos] = useState<PasoBorrador[]>(pasosIniciales.map(borradorDe));
+  const [pasos, setPasos] = useState<PasoBorrador[]>(() => pasosIniciales.map(borradorDe));
   const [aviso, setAviso] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
@@ -150,24 +150,30 @@ export function FormularioRutina({
       }
       // Diff de pasos: los que se fueron se borran lógicamente, los que
       // quedan se parchean y los nuevos se crean; el orden lo fija la posición.
+      // Cada escritura toca una fila distinta (Dexie serializa sus transacciones
+      // y el sync es single-flight), así que cada lote va en paralelo; los
+      // borrados se completan antes de los parches/altos, como antes.
       const conservados = new Set(pasos.map((p) => p.id).filter((id) => id !== null));
-      for (const original of pasosIniciales) {
-        if (!conservados.has(original.id)) await modulo.eliminarPaso(original.id);
-      }
-      for (const [indice, p] of pasos.entries()) {
-        const campos = {
-          tipo: p.tipo,
-          subtipo_esperado: p.subtipo_esperado,
-          hora: p.hora,
-          duracion_min: p.duracion.trim() === "" ? null : Number(p.duracion),
-          etiqueta: p.etiqueta.trim() === "" ? null : p.etiqueta.trim(),
-          orden: indice,
-          tolerancia_min: p.tolerancia,
-          avisar: p.avisar,
-        };
-        if (p.id) await modulo.actualizarPaso(p.id, campos);
-        else await modulo.crearPaso(rutinaId!, campos);
-      }
+      await Promise.all(
+        pasosIniciales
+          .filter((original) => !conservados.has(original.id))
+          .map((original) => modulo.eliminarPaso(original.id)),
+      );
+      await Promise.all(
+        pasos.map((p, indice) => {
+          const campos = {
+            tipo: p.tipo,
+            subtipo_esperado: p.subtipo_esperado,
+            hora: p.hora,
+            duracion_min: p.duracion.trim() === "" ? null : Number(p.duracion),
+            etiqueta: p.etiqueta.trim() === "" ? null : p.etiqueta.trim(),
+            orden: indice,
+            tolerancia_min: p.tolerancia,
+            avisar: p.avisar,
+          };
+          return p.id ? modulo.actualizarPaso(p.id, campos) : modulo.crearPaso(rutinaId!, campos);
+        }),
+      );
       alGuardar(rutinaId!, dias);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo guardar la rutina.");

@@ -40,13 +40,14 @@ export function crearServidorFalso() {
 
   /** Un día de la semana ya usado por otra rutina activa del mismo bebé. */
   function diaSolapado(rutina: FilaRutina): boolean {
+    const diasRutina = new Set(rutina.dias_semana);
     for (const otra of rutinas.values()) {
       if (
         otra.id !== rutina.id &&
         otra.hogar_id === rutina.hogar_id &&
         otra.bebe_id === rutina.bebe_id &&
         otra.eliminado_en === null &&
-        otra.dias_semana.some((d) => rutina.dias_semana.includes(d))
+        otra.dias_semana.some((d) => diasRutina.has(d))
       ) {
         return true;
       }

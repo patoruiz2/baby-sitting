@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type { FilaEvento, TipoEvento } from "../../../platform/servidor";
 import type { Reloj } from "../../../platform/reloj";
@@ -64,23 +64,27 @@ export function VistaHoy({
   const estadoRutina = useEstadoRutina(rutina, motor, fecha);
   const sinRegistro = estadoRutina?.pasos.filter((p) => p.estado === "sin registro") ?? [];
   // Paso pendiente de vincular tras registrarse desde la alerta "Sin registro".
-  const [vinculando, setVinculando] = useState<PasoDelDiaVista | null>(null);
+  // No se pinta en pantalla: vive en un ref para no redibujar por cada intento.
+  const pendienteVinculo = useRef<PasoDelDiaVista | null>(null);
   const [avisoVinculo, setAvisoVinculo] = useState<string | null>(null);
   const [errorRutina, setErrorRutina] = useState<string | null>(null);
   const [noOcurrido, setNoOcurrido] = useState<PasoDelDiaVista | null>(null);
 
   // El registro rápido dejó su último evento: se vincula al paso pendiente y
-  // se avisa del desvío (el evento se creó con la hora real actual).
+  // se avisa del desvío (el evento se creó con la hora real actual). La bandera
+  // `activo` cancela la corrida si el efecto se reejecuta antes de terminar.
   useEffect(() => {
-    if (!vinculando || !registro.ultimo) return;
-    const paso = vinculando;
-    const evento = registro.ultimo.evento;
-    setVinculando(null);
+    const paso = pendienteVinculo.current;
+    const ultimo = registro.ultimo;
+    if (!paso || !ultimo) return;
+    pendienteVinculo.current = null;
+    let activo = true;
     void (async () => {
       try {
-        await rutina.vincularManual(paso.paso.id, evento.id);
+        await rutina.vincularManual(paso.paso.id, ultimo.evento.id);
+        if (!activo) return;
         const desvio = Math.round(
-          (new Date(evento.ocurrido_en).getTime() - paso.instante.getTime()) / 60_000,
+          (new Date(ultimo.evento.ocurrido_en).getTime() - paso.instante.getTime()) / 60_000,
         );
         setAvisoVinculo(
           desvio === 0
@@ -88,21 +92,25 @@ export function VistaHoy({
             : `Vinculado, ${Math.abs(desvio)} min de desvío.`,
         );
       } catch {
+        if (!activo) return;
         setErrorRutina("No se pudo vincular el paso. Probá de nuevo.");
       }
     })();
-  }, [vinculando, registro.ultimo, rutina]);
+    return () => {
+      activo = false;
+    };
+  }, [registro.ultimo, rutina]);
 
   // Si el registro falló, el paso queda libre para un nuevo intento.
   useEffect(() => {
-    if (registro.error) setVinculando(null);
+    if (registro.error) pendienteVinculo.current = null;
   }, [registro.error]);
 
   const registrarPaso = (p: PasoDelDiaVista) => {
     setErrorRutina(null);
     const tipo = p.paso.tipo;
     if (tipo === "toma" || tipo === "pañal" || tipo === "sueño") {
-      setVinculando(p);
+      pendienteVinculo.current = p;
       void registro.registrar(tipo);
       return;
     }
@@ -188,7 +196,7 @@ export function VistaHoy({
           onElegir={(config) => void registro.elegir(config)}
           onCancelar={() => {
             registro.cancelarSelector();
-            setVinculando(null);
+            pendienteVinculo.current = null;
           }}
         />
       )}

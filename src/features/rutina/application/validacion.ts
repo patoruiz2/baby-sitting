@@ -71,12 +71,13 @@ export function validarSinSolaparse(
   otras: FilaRutina[],
   propiaId: string | null = null,
 ): void {
+  const diasBuscados = new Set(dias);
   const pisa = otras.some(
     (r) =>
       r.bebe_id === bebeId &&
       r.id !== propiaId &&
       r.eliminado_en === null &&
-      r.dias_semana.some((d) => dias.includes(d)),
+      r.dias_semana.some((d) => diasBuscados.has(d)),
   );
   if (pisa) {
     throw new ErrorRutina(
