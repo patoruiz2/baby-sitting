@@ -101,6 +101,14 @@ export function crearModuloRutina(deps: DependenciasRutina) {
   const { repositorio, reloj, generarId } = deps;
   const observadores = new Set<() => void>();
 
+  // La materialización perezosa de un día (materializarFecha) lee «día abierto»
+  // y recién después escribe el marcador; dos corridas concurrentes que pidan
+  // el mismo día (el doble montaje de StrictMode en desarrollo, o dos
+  // suscripciones que abran la fecha a la vez) leen ambas «cerrado» y duplican
+  // los pasos del día. Serializamos por fecha: la segunda corrida espera a la
+  // primera y, al re-leer, ya encuentra el marcador abierto.
+  const materializaciones = new Map<string, Promise<EstadoDelDia>>();
+
   const notificar = () => {
     for (const fn of observadores) fn();
   };
@@ -460,8 +468,26 @@ export function crearModuloRutina(deps: DependenciasRutina) {
    * snapshot (una transacción: filas + mutación `materializar_dia`). Es
    * idempotente: un día abierto no se reescribe aunque cambie la plantilla.
    * Después empareja los eventos existentes de ese día (D8-b).
+   *
+   * Serializada por fecha (ver `materializaciones`): dos corridas concurrentes
+   * del mismo día —p.ej. el doble montaje de StrictMode en desarrollo— no la
+   * materializan dos veces. La segunda espera a la primera y luego ve el
+   * marcador ya abierto, así los pasos del día se crean una sola vez.
    */
   async function materializarFecha(fecha: string): Promise<EstadoDelDia> {
+    validarFechaLocal(fecha);
+    const enCurso = materializaciones.get(fecha);
+    if (enCurso) return enCurso;
+    const corrida = materializarFechaInterna(fecha);
+    materializaciones.set(fecha, corrida);
+    try {
+      return await corrida;
+    } finally {
+      if (materializaciones.get(fecha) === corrida) materializaciones.delete(fecha);
+    }
+  }
+
+  async function materializarFechaInterna(fecha: string): Promise<EstadoDelDia> {
     const contexto = await contextoObligatorio();
     validarFechaLocal(fecha);
     const [marcadores, rutinas, pasosPlantilla] = await Promise.all([

@@ -338,6 +338,22 @@ describe("materialización del día", () => {
     expect(repositorio.filas().pasos_dia).toHaveLength(2);
   });
 
+  it("no duplica pasos cuando dos corridas concurrentes materializan el mismo día", async () => {
+    // El doble montaje de StrictMode (desarrollo) dispara dos materializaciones
+    // del mismo día casi a la vez. Sin serialización por fecha, ambas leen
+    // «día cerrado» antes de que la primera escriba el marcador y duplican los
+    // pasos del día (los pasos llevan id aleatorio; solo el marcador es único).
+    const { modulo, repositorio } = crearDispositivo(BASE, plantillaSemana());
+    const [a, b] = await Promise.all([
+      modulo.materializarFecha("2026-12-30"),
+      modulo.materializarFecha("2026-12-30"),
+    ]);
+    expect(a).toEqual(b);
+    expect(repositorio.filas().marcadores_dia).toHaveLength(1);
+    expect(repositorio.filas().pasos_dia).toHaveLength(2);
+    expect(repositorio.encoladas()).toHaveLength(1); // un solo materializar_dia
+  });
+
   it("un día sin rutina no materializa nada", async () => {
     const { modulo, repositorio } = crearDispositivo(BASE, plantillaSemana());
     const estado = await modulo.materializarFecha("2027-01-02"); // sábado
