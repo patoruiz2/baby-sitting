@@ -333,16 +333,21 @@ export type Mutacion =
     }
   /** Materialización idempotente de una fecha: el servidor inserta el
    *  marcador y los pasos con snapshot (`on conflict do nothing` por
-   *  `(hogar, bebé, fecha, clave_origen)`) y devuelve las filas canónicas. */
+   *  `(hogar, bebé, fecha, clave_origen)`) y devuelve las filas canónicas.
+   *  `bebe_id` va explícito porque el marcador se crea aunque la fecha
+   *  materialice sin pasos (p. ej. una rutina aún sin pasos). */
   | {
       id: string;
       tipo: "materializar_dia";
       hogar_id: string;
+      bebe_id: string;
       fecha: string;
       pasos: FilaPasoDia[];
     }
   /** Vincula o desvincula (`evento_id: null`) un paso del día. El servidor
-   *  rechaza un evento ya vinculado a otro paso y un evento anulado. */
+   *  rechaza un evento ya vinculado a otro paso y un evento anulado. Al
+   *  vincular un evento real se limpia una marca `no ocurrió` previa: el
+   *  hecho registrado manda sobre la marca manual. */
   | {
       id: string;
       tipo: "vincular_paso_dia";
@@ -361,11 +366,12 @@ export type Mutacion =
     }
   /** "Aplicar a este día": parchea los pasos de hoy sin evento vinculado ni
    *  marca con los campos actuales de la plantilla; no elimina pasos de
-   *  plantillas borradas (D4). */
+   *  plantillas borradas (D4). También asegura el marcador del día. */
   | {
       id: string;
       tipo: "aplicar_plantilla_a_dia";
       hogar_id: string;
+      bebe_id: string;
       fecha: string;
       pasos: FilaPasoDia[];
     };

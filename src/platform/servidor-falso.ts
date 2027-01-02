@@ -442,7 +442,7 @@ export function crearServidorFalso() {
             }
             const fecha = mutacion.fecha;
             const hogarId = mutacion.hogar_id;
-            const bebeId = mutacion.pasos[0]?.bebe_id ?? "";
+            const bebeId = mutacion.bebe_id;
             const claveMarcador = `${hogarId}|${bebeId}|${fecha}`;
             const existenteMarcador = marcadoresDia.get(claveMarcador);
             let marcador: FilaMarcadorDia;
@@ -486,15 +486,28 @@ export function crearServidorFalso() {
               });
             } else {
               const evento = eventos.get(mutacion.evento_id);
-              if (!evento || evento.anulado_en !== null) throw new ErrorServidor("error-servidor");
+              // El evento debe existir, no estar anulado y pertenecer al
+              // mismo hogar y bebé que el paso del día.
+              if (
+                !evento ||
+                evento.anulado_en !== null ||
+                evento.hogar_id !== paso.hogar_id ||
+                evento.bebe_id !== paso.bebe_id
+              ) {
+                throw new ErrorServidor("error-servidor");
+              }
               // Un evento pertenece a lo sumo a un paso del día.
               const yaVinculado = [...pasosDia.values()].find(
                 (p) => p.evento_id === mutacion.evento_id && p.id !== paso.id,
               );
               if (yaVinculado) throw new ErrorServidor("datos-invalidos");
+              // Vincular un evento real limpia una marca "no ocurrió"
+              // previa: el hecho registrado manda sobre la marca manual.
               pasosDia.set(mutacion.paso_dia_id, {
                 ...paso,
                 evento_id: mutacion.evento_id,
+                no_ocurrio_en: null,
+                no_ocurrio_por: null,
                 ...meta(++secuenciaEventos),
               });
             }
@@ -550,9 +563,27 @@ export function crearServidorFalso() {
               pasosDia.set(paso.id, { ...paso, ...meta(++secuenciaEventos) });
               aceptados.push(pasosDia.get(paso.id)!);
             }
+            // "Aplicar a este día" también asegura el marcador: la fecha
+            // queda abierta aunque el lote no trajera pasos nuevos.
+            const claveMarcador = `${mutacion.hogar_id}|${mutacion.bebe_id}|${mutacion.fecha}`;
+            const existenteMarcador = marcadoresDia.get(claveMarcador);
+            let marcador: FilaMarcadorDia;
+            if (existenteMarcador) {
+              marcador = existenteMarcador;
+            } else {
+              const secuencia = ++secuenciaMarcadores;
+              marcador = {
+                hogar_id: mutacion.hogar_id,
+                bebe_id: mutacion.bebe_id,
+                fecha: mutacion.fecha,
+                ...meta(secuencia),
+              };
+              marcadoresDia.set(claveMarcador, marcador);
+            }
             resultados.push({
               id: mutacion.id,
               estado: "aceptada",
+              marcadores_dia: [marcador],
               pasos_dia: aceptados.map((p) => structuredClone(p)),
             });
             break;
