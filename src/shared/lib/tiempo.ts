@@ -65,3 +65,37 @@ export function duracionCorta(minutos: number): string {
   if (minutosResto === 0) return `${horas} h`;
   return `${horas} h ${minutosResto} min`;
 }
+
+/** Desplazamiento (ms) de una zona horaria respecto de UTC en un instante. */
+function desplazamientoMs(instante: Date, zonaHoraria: string): number {
+  const partes = new Intl.DateTimeFormat("en-US", {
+    timeZone: zonaHoraria,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(instante);
+  const p = (tipo: string) => partes.find((x) => x.type === tipo)?.value ?? "00";
+  const muro = Date.UTC(
+    Number(p("year")),
+    Number(p("month")) - 1,
+    Number(p("day")),
+    Number(p("hour")),
+    Number(p("minute")),
+    Number(p("second")),
+  );
+  return muro - instante.getTime();
+}
+
+/**
+ * Reconstruye el instante UTC a partir de una fecha y hora locales de una zona
+ * horaria (`AAAA-MM-DD` + `HH:MM`). Inverso de `momentoLocal`, con un paso de
+ * corrección para el desplazamiento (suficiente salvo bordes de cambio de hora).
+ */
+export function fechaHoraAInstante(fecha: string, hora: string, zonaHoraria: string): Date {
+  const comoUtc = new Date(`${fecha}T${hora}:00Z`);
+  return new Date(comoUtc.getTime() - desplazamientoMs(comoUtc, zonaHoraria));
+}

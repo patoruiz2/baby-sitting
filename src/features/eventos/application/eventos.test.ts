@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { FilaEvento } from "../../../platform/servidor";
 import { crearRepositorioEventosEnMemoria } from "../data/repositorio-eventos-memoria";
 import { crearModuloEventos } from "./eventos";
-import { ErrorEvento } from "./validacion";
+import { ErrorEvento, NOTA_MAX, parsearNumero, validarNota } from "./validacion";
 
 const CONTEXTO = {
   hogarId: "hogar-1",
@@ -298,5 +298,346 @@ describe("sin hogar abierto", () => {
     });
     expect((await modulo.estadoHoy()).eventosHoy).toEqual([]);
     await expect(modulo.registrarToma(TOMA_PECHO)).rejects.toThrow();
+  });
+});
+
+describe("parsearNumero (coma o punto decimal, D5)", () => {
+  it("acepta coma o punto y conserva un decimal", () => {
+    expect(parsearNumero("37,5", 25, 45)).toBe(37.5);
+    expect(parsearNumero("37.5", 25, 45)).toBe(37.5);
+    expect(parsearNumero(" 8,2 ", 0.5, 50)).toBe(8.2);
+    expect(parsearNumero("41", 20, 60)).toBe(41);
+  });
+
+  it("rechaza vacío, no numérico, más decimales y fuera de rango", () => {
+    expect(parsearNumero("", 25, 45)).toBeNull();
+    expect(parsearNumero("abc", 25, 45)).toBeNull();
+    expect(parsearNumero("37,55", 25, 45)).toBeNull(); // dos decimales
+    expect(parsearNumero("24,9", 25, 45)).toBeNull(); // bajo el mínimo
+    expect(parsearNumero("45,1", 25, 45)).toBeNull(); // sobre el máximo
+    expect(parsearNumero("0", 0.5, 50)).toBeNull(); // dosis/peso > 0
+  });
+});
+
+describe("nota libre (D4)", () => {
+  it("validarNota acepta hasta 250 y rechaza 251", () => {
+    expect(() => validarNota("x".repeat(NOTA_MAX))).not.toThrow();
+    expect(() => validarNota("x".repeat(NOTA_MAX + 1))).toThrow(ErrorEvento);
+    try {
+      validarNota("x".repeat(NOTA_MAX + 1));
+    } catch (e) {
+      expect((e as ErrorEvento).codigo).toBe("nota-muy-larga");
+    }
+    expect(() => validarNota(null)).not.toThrow();
+    expect(() => validarNota(undefined)).not.toThrow();
+  });
+
+  it("registrarSalud y registrarCrecimiento aceptan la nota opcional", async () => {
+    const { modulo, repositorio } = crearDispositivo();
+    const nota = "Todo tranquilo después de la toma.";
+    const { evento } = await modulo.registrarSalud(
+      { subtipo: "temperatura", valor_c: 36.8 },
+      { nota },
+    );
+    expect(evento.nota).toBe(nota);
+    const { evento: ev2 } = await modulo.registrarCrecimiento({ peso_kg: 8.2 }, { nota });
+    expect(ev2.nota).toBe(nota);
+    expect((await repositorio.listar()).map((e) => e.nota)).toEqual([nota, nota]);
+  });
+
+  it("rechaza una nota libre de más de 250 caracteres", async () => {
+    const { modulo } = crearDispositivo();
+    await expect(
+      modulo.registrarSalud(
+        { subtipo: "temperatura", valor_c: 36.8 },
+        { nota: "x".repeat(NOTA_MAX + 1) },
+      ),
+    ).rejects.toMatchObject({ codigo: "nota-muy-larga" });
+  });
+});
+
+describe("salud: los tres subtipos", () => {
+  it("medicación guarda nombre, dosis, unidad y vía opcional", async () => {
+    const { modulo, repositorio } = crearDispositivo();
+    const { evento } = await modulo.registrarSalud({
+      subtipo: "medicación",
+      nombre: "Paracetamol",
+      dosis: 37.5,
+      unidad: "mg",
+      via: "oral",
+    });
+    expect(evento.tipo).toBe("salud");
+    expect(evento.subtipo).toBe("medicación");
+    expect(evento.datos).toEqual({
+      nombre: "Paracetamol",
+      dosis: 37.5,
+      unidad: "mg",
+      via: "oral",
+    });
+    // Sin vía: la clave opcional no entra en `datos`.
+    const { evento: sinVia } = await modulo.registrarSalud({
+      subtipo: "medicación",
+      nombre: "Ibuprofeno",
+      dosis: 5,
+      unidad: "gotas",
+    });
+    expect(sinVia.datos).not.toHaveProperty("via");
+    expect((await repositorio.listar()).map((e) => e.subtipo)).toEqual([
+      "medicación",
+      "medicación",
+    ]);
+  });
+
+  it("temperatura guarda valor_c con un decimal y método opcional", async () => {
+    const { modulo } = crearDispositivo();
+    const { evento } = await modulo.registrarSalud({
+      subtipo: "temperatura",
+      valor_c: 37.5,
+      metodo: "axilar",
+    });
+    expect(evento.datos).toEqual({ valor_c: 37.5, metodo: "axilar" });
+    const { evento: sinMetodo } = await modulo.registrarSalud({
+      subtipo: "temperatura",
+      valor_c: 36.8,
+    });
+    expect(sinMetodo.datos).not.toHaveProperty("metodo");
+  });
+
+  it("síntoma guarda descripción e intensidad opcional", async () => {
+    const { modulo } = crearDispositivo();
+    const { evento } = await modulo.registrarSalud({
+      subtipo: "síntoma",
+      descripcion: "congestión nasal",
+      intensidad: "leve",
+    });
+    expect(evento.datos).toEqual({ descripcion: "congestión nasal", intensidad: "leve" });
+    const { evento: sinIntensidad } = await modulo.registrarSalud({
+      subtipo: "síntoma",
+      descripcion: "exantema",
+    });
+    expect(sinIntensidad.datos).not.toHaveProperty("intensidad");
+  });
+});
+
+describe("crecimiento", () => {
+  it("guarda peso, talla y perímetro con un decimal", async () => {
+    const { modulo } = crearDispositivo();
+    const { evento } = await modulo.registrarCrecimiento({
+      peso_kg: 8.2,
+      talla_cm: 65.0,
+      perimetro_cm: 41.3,
+    });
+    expect(evento.tipo).toBe("crecimiento");
+    expect(evento.subtipo).toBeNull();
+    expect(evento.datos).toEqual({ peso_kg: 8.2, talla_cm: 65, perimetro_cm: 41.3 });
+  });
+
+  it("acepta solo alguno de los valores", async () => {
+    const { modulo } = crearDispositivo();
+    const { evento } = await modulo.registrarCrecimiento({ talla_cm: 65.5 });
+    expect(evento.datos).toEqual({ talla_cm: 65.5 });
+  });
+
+  it("rechaza quedarse sin valores", async () => {
+    const { modulo } = crearDispositivo();
+    await expect(modulo.registrarCrecimiento({})).rejects.toMatchObject({
+      codigo: "crecimiento-vacio",
+    });
+  });
+});
+
+describe("nota", () => {
+  it("guarda texto y categoría", async () => {
+    const { modulo } = crearDispositivo();
+    const { evento } = await modulo.registrarNota({
+      texto: "Hoy sonrió por primera vez",
+      categoria: "hito",
+    });
+    expect(evento.tipo).toBe("nota");
+    expect(evento.datos).toEqual({
+      texto: "Hoy sonrió por primera vez",
+      categoria: "hito",
+    });
+  });
+
+  it("rechaza texto vacío y más de 250 caracteres", async () => {
+    const { modulo } = crearDispositivo();
+    await expect(
+      modulo.registrarNota({ texto: "   ", categoria: "otro" }),
+    ).rejects.toMatchObject({ codigo: "datos-invalidos" });
+    await expect(
+      modulo.registrarNota({ texto: "x".repeat(NOTA_MAX + 1), categoria: "otro" }),
+    ).rejects.toMatchObject({ codigo: "nota-muy-larga" });
+  });
+
+  it("recorta el texto antes de guardarlo", async () => {
+    const { modulo } = crearDispositivo();
+    const { evento } = await modulo.registrarNota({
+      texto: "  primero y último  ",
+      categoria: "otro",
+    });
+    expect(evento.datos).toMatchObject({ texto: "primero y último" });
+  });
+});
+
+describe("corrección en el lugar", () => {
+  it("aplica el parche, fusiona datos y marca editado_en/editado_por", async () => {
+    const { modulo, repositorio, avanzar } = crearDispositivo("2026-12-30T14:00:00Z");
+    const { evento } = await modulo.registrarSalud({
+      subtipo: "temperatura",
+      valor_c: 37.5,
+      metodo: "axilar",
+    });
+    avanzar(10 * 60_000);
+
+    await modulo.corregirEvento(evento.id, {
+      datos: { valor_c: 38.2 } as never,
+      nota: "Después del baño",
+    });
+
+    const fila = (await repositorio.listar()).find((e) => e.id === evento.id)!;
+    expect(fila.datos).toEqual({ valor_c: 38.2, metodo: "axilar" }); // merge, no reemplazo
+    expect(fila.nota).toBe("Después del baño");
+    expect(fila.editado_en).toBe("2026-12-30T14:10:00.000Z");
+    expect(fila.editado_por).toBe(CONTEXTO.usuarioId);
+    // Inmutables intactos.
+    expect(fila.tipo).toBe("salud");
+    expect(fila.subtipo).toBe("temperatura");
+    expect(fila.registrado_por).toBe(CONTEXTO.usuarioId);
+    expect(fila.creado_en).toBe(evento.creado_en);
+    // La mutación tipada va al outbox.
+    expect(repositorio.encoladas().at(-1)).toMatchObject({
+      tipo: "corregir_evento",
+      evento_id: evento.id,
+      datos: { valor_c: 38.2 },
+    });
+  });
+
+  it("cambiar la hora trunca a minuto y valida que no sea futura", async () => {
+    const { modulo, repositorio } = crearDispositivo("2026-12-30T14:00:00Z");
+    const { evento } = await modulo.registrarNota({ texto: "hito", categoria: "hito" });
+
+    await modulo.corregirEvento(evento.id, {
+      ocurridoEn: new Date("2026-12-30T13:45:30Z"),
+    });
+    const fila = (await repositorio.listar()).find((e) => e.id === evento.id)!;
+    expect(fila.ocurrido_en).toBe("2026-12-30T13:45:00.000Z");
+
+    await expect(
+      modulo.corregirEvento(evento.id, { ocurridoEn: new Date("2026-12-30T14:06:00Z") }),
+    ).rejects.toMatchObject({ codigo: "hora-futura" });
+  });
+
+  it("una nota explícita null la limpia", async () => {
+    const { modulo, repositorio } = crearDispositivo();
+    const { evento } = await modulo.registrarSalud(
+      { subtipo: "temperatura", valor_c: 36.8 },
+      { nota: " temporal" },
+    );
+    await modulo.corregirEvento(evento.id, { nota: null });
+    const fila = (await repositorio.listar()).find((e) => e.id === evento.id)!;
+    expect(fila.nota).toBeNull();
+  });
+
+  it("rechaza corregir un evento anulado", async () => {
+    const { modulo } = crearDispositivo();
+    const registro = await modulo.registrarToma(TOMA_PECHO);
+    await modulo.anularEvento(registro.evento.id);
+    await expect(
+      modulo.corregirEvento(registro.evento.id, { nota: "aunque esté anulado" }),
+    ).rejects.toMatchObject({ codigo: "evento-anulado" });
+  });
+
+  it("fusiona el parche de datos sobre los existentes (no los reemplaza)", async () => {
+    const { modulo, repositorio } = crearDispositivo();
+    const { evento } = await modulo.registrarCrecimiento({ peso_kg: 8.2, talla_cm: 65.0 });
+    await modulo.corregirEvento(evento.id, { datos: { peso_kg: 8.4 } as never });
+    const fila = (await repositorio.listar()).find((e) => e.id === evento.id)!;
+    expect(fila.datos).toEqual({ peso_kg: 8.4, talla_cm: 65 });
+  });
+
+  it("una corrección de sueño que lo deja abierto no puede convivir con otro abierto", async () => {
+    const { modulo, repositorio } = crearDispositivo("2026-12-30T14:00:00Z");
+    // S1 abierta y S2 abierta (como si hubieran nacido en dos dispositivos).
+    const s1 = filaEvento({
+      id: "sueno-1",
+      tipo: "sueño",
+      ocurrido_en: "2026-12-30T13:00:00.000Z",
+    });
+    const s2 = filaEvento({
+      id: "sueno-2",
+      tipo: "sueño",
+      ocurrido_en: "2026-12-30T13:30:00.000Z",
+      secuencia: 2,
+    });
+    await repositorio.escribir([s1, s2], [], "2026-12-30T14:00:00.000Z");
+
+    // Corregir S1 para cerrarlo está bien...
+    await modulo.corregirEvento("sueno-1", {
+      terminaEn: new Date("2026-12-30T13:20:00Z"),
+    });
+    // ...pero reabrirlo con S2 abierta debe rechazarse (D7).
+    await expect(
+      modulo.corregirEvento("sueno-1", { terminaEn: null }),
+    ).rejects.toMatchObject({ codigo: "sueno-abierto" });
+  });
+});
+
+describe("anulación", () => {
+  it("deja tombstone con anulado_en/anulado_por y oculta el evento", async () => {
+    const { modulo, repositorio, avanzar } = crearDispositivo("2026-12-30T14:00:00Z");
+    const { evento } = await modulo.registrarSalud({
+      subtipo: "temperatura",
+      valor_c: 36.8,
+    });
+    avanzar(5 * 60_000);
+
+    await modulo.anularEvento(evento.id);
+
+    const filas = await repositorio.listar();
+    expect(filas).toHaveLength(1); // no se borra físicamente
+    const fila = filas[0]!;
+    expect(fila.anulado_en).toBe("2026-12-30T14:05:00.000Z");
+    expect(fila.anulado_por).toBe(CONTEXTO.usuarioId);
+    expect((await modulo.estadoHoy()).eventosHoy).toHaveLength(0);
+    expect(repositorio.encoladas().at(-1)).toMatchObject({ tipo: "anular_evento" });
+  });
+
+  it("anular dos veces no encola nada nuevo (idempotente)", async () => {
+    const { modulo, repositorio } = crearDispositivo();
+    const { evento } = await modulo.registrarPanal({ contenido: "pis" });
+    await modulo.anularEvento(evento.id);
+    const antes = repositorio.encoladas().length;
+    await modulo.anularEvento(evento.id);
+    expect(repositorio.encoladas()).toHaveLength(antes);
+  });
+
+  it("anular el sueño que cerró a otro con fin estimado lo reabre", async () => {
+    const { modulo, repositorio } = crearDispositivo("2026-12-30T14:00:00Z");
+    // Estado compuesto como lo deja el servidor tras el cierre estimado:
+    // S1 cerrada en el ocurrido_en de S2, marcada con fin_estimado.
+    const s1 = filaEvento({
+      id: "sueno-1",
+      tipo: "sueño",
+      ocurrido_en: "2026-12-30T13:00:00.000Z",
+      termina_en: "2026-12-30T14:00:00.000Z",
+      datos: { fin_estimado: true },
+    });
+    const s2 = filaEvento({
+      id: "sueno-2",
+      tipo: "sueño",
+      ocurrido_en: "2026-12-30T14:00:00.000Z",
+      secuencia: 2,
+    });
+    await repositorio.escribir([s1, s2], [], "2026-12-30T14:00:00.000Z");
+
+    await modulo.anularEvento("sueno-2");
+
+    const filas = await repositorio.listar();
+    expect(filas.find((e) => e.id === "sueno-2")!.anulado_en).not.toBeNull();
+    const reabierta = filas.find((e) => e.id === "sueno-1")!;
+    expect(reabierta.termina_en).toBeNull();
+    expect(reabierta.datos).toMatchObject({ fin_estimado: false });
+    expect(repositorio.encoladas().some((m) => m.tipo === "reabrir_sueno")).toBe(true);
   });
 });

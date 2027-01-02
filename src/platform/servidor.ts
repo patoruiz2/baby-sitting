@@ -79,26 +79,44 @@ export interface InvitacionPendiente {
 
 /** Eventos y sync: contrato del pull incremental y del push de mutaciones. */
 
-export type TipoEvento = "toma" | "pañal" | "sueño";
+export type TipoEvento = "toma" | "pañal" | "sueño" | "salud" | "crecimiento" | "nota";
 export type SubtipoToma = "pecho" | "biberón";
+/** Subtipos de Salud; el resto de los tipos no tienen subtipo. */
+export type SubtipoSalud = "medicación" | "temperatura" | "síntoma";
+export type SubtipoEvento = SubtipoToma | SubtipoSalud | null;
 export type LadoPecho = "izq" | "der" | "ambos";
 export type ContenidoBiberon = "leche_materna" | "fórmula";
 export type ContenidoPanal = "pis" | "popo" | "ambos";
 export type LugarSueño = "cuna" | "coche" | "pecho" | "otro";
+export type UnidadDosis = "mg" | "ml" | "gotas";
+export type MetodoTemperatura = "axilar" | "rectal" | "ótico" | "frontal";
+export type IntensidadSintoma = "leve" | "moderada" | "fuerte";
+export type CategoriaNota = "hito" | "vacuna" | "otro";
 
-/** `datos` versionado por tipo/subtipo, con la forma canónica del spec. */
+/** `datos` versionado por tipo/subtipo, con la forma canónica del spec.
+ * Las claves internas van sin acentos; los acentos del spec son de UI (D8). */
 export type DatosEvento =
   | { lado: LadoPecho }
   | { volumen_ml: number; contenido: ContenidoBiberon }
   | { contenido: ContenidoPanal }
-  | { lugar?: LugarSueño; fin_estimado: boolean };
+  | { lugar?: LugarSueño; fin_estimado: boolean }
+  /** Salud/medicación: `via` opcional, texto libre corto. */
+  | { nombre: string; dosis: number; unidad: UnidadDosis; via?: string }
+  /** Salud/temperatura: un decimal en °C. */
+  | { valor_c: number; metodo?: MetodoTemperatura }
+  /** Salud/síntoma. */
+  | { descripcion: string; intensidad?: IntensidadSintoma }
+  /** Crecimiento: al menos uno de los tres. */
+  | { peso_kg?: number; talla_cm?: number; perimetro_cm?: number }
+  /** Nota: texto ≤ 250 y categoría. */
+  | { texto: string; categoria: CategoriaNota };
 
 export interface FilaEvento extends MetadatosSync {
   id: string;
   hogar_id: string;
   bebe_id: string;
   tipo: TipoEvento;
-  subtipo: SubtipoToma | null;
+  subtipo: SubtipoEvento;
   /** Hora real con precisión de minuto, en UTC (ISO 8601). */
   ocurrido_en: string;
   /** Solo intervalos; null = fin abierto (sueño en curso o sin duración). */
@@ -106,8 +124,11 @@ export interface FilaEvento extends MetadatosSync {
   datos: DatosEvento;
   nota: string | null;
   registrado_por: string;
+  /** Hora del dispositivo que editó: marca de auditoría aproximada (puede haber
+   * skew de reloj). El orden válido es `secuencia`/`actualizado_en`, del servidor. */
   editado_en: string | null;
   editado_por: string | null;
+  /** Ídem: hora del dispositivo que anuló; la anulación es final. */
   anulado_en: string | null;
   anulado_por: string | null;
 }
@@ -118,7 +139,10 @@ export interface RespuestaPullEventos {
   eventos: FilaEvento[];
 }
 
-/** Intenciones tipadas del outbox; el servidor las aplica en el push. */
+/** Intenciones tipadas del outbox; el servidor las aplica en el push.
+ * El orden de aplicación lo fija el servidor (`secuencia`/`actualizado_en`);
+ * `editado_en`/`anulado_en` llevan la hora del dispositivo como marca de
+ * auditoría aproximada (posible skew de reloj), nunca para ordenar. */
 export type Mutacion =
   | { id: string; tipo: "crear_evento"; hogar_id: string; evento: FilaEvento }
   | {
@@ -137,7 +161,20 @@ export type Mutacion =
       anulado_en: string;
       anulado_por: string;
     }
-  | { id: string; tipo: "reabrir_sueno"; hogar_id: string; evento_id: string };
+  | { id: string; tipo: "reabrir_sueno"; hogar_id: string; evento_id: string }
+  /** Parche de corrección: solo los campos presentes; nunca tipo/subtipo/autoría. */
+  | {
+      id: string;
+      tipo: "corregir_evento";
+      hogar_id: string;
+      evento_id: string;
+      ocurrido_en?: string;
+      termina_en?: string | null;
+      datos?: Partial<DatosEvento>;
+      nota?: string | null;
+      editado_en: string;
+      editado_por: string;
+    };
 
 export interface ResultadoMutacion {
   id: string;

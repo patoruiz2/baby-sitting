@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
-import { VistaHoy } from "../features/eventos";
+import { FormularioRuta, PantallaMas, VistaHoy } from "../features/eventos";
 import { AccesoHogar, CabeceraBebe, GestionDeInvitaciones } from "../features/hogar";
 import type { MotorSincronizacion } from "../platform/sincronizacion";
 import { secciones, Shell } from "./shell";
@@ -45,6 +45,40 @@ export function App({ servicios }: { servicios: Servicios }) {
                       motor={servicios.motor}
                     />
                   </>
+                }
+              />
+              <Route path="/mas" element={<PantallaMas />} />
+              <Route
+                path="/mas/salud"
+                element={
+                  <FormularioRuta
+                    tipo="salud"
+                    zonaHoraria={hogar.zonaHoraria}
+                    modulo={servicios.eventos}
+                    reloj={servicios.reloj}
+                  />
+                }
+              />
+              <Route
+                path="/mas/crecimiento"
+                element={
+                  <FormularioRuta
+                    tipo="crecimiento"
+                    zonaHoraria={hogar.zonaHoraria}
+                    modulo={servicios.eventos}
+                    reloj={servicios.reloj}
+                  />
+                }
+              />
+              <Route
+                path="/mas/nota"
+                element={
+                  <FormularioRuta
+                    tipo="nota"
+                    zonaHoraria={hogar.zonaHoraria}
+                    modulo={servicios.eventos}
+                    reloj={servicios.reloj}
+                  />
                 }
               />
               {secciones.map((s) => (

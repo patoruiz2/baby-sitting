@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { useNavigate } from "react-router";
+import type { FilaEvento } from "../../../platform/servidor";
 import type { Reloj } from "../../../platform/reloj";
 import type { MotorSincronizacion } from "../../../platform/sincronizacion";
 import { Aviso } from "../../../shared/ui/aviso";
@@ -9,6 +12,7 @@ import { AvisoDeshacer } from "./aviso-deshacer";
 import { BarraRegistro } from "./barra-registro";
 import { Fichas } from "./fichas";
 import { HeroEstado } from "./hero-estado";
+import { HojaDetalleEvento } from "./hoja-detalle-evento";
 import { IndicadorSincronizacion } from "./indicador-sincronizacion";
 import { LineaCronologica } from "./linea-cronologica";
 import { SelectorCorto } from "./selector-corto";
@@ -16,7 +20,8 @@ import { SelectorCorto } from "./selector-corto";
 /**
  * Vista "Hoy": héroe de estado, fichas del día y línea cronológica sobre la
  * réplica local; el registro rápido vive en la barra fija inferior y el sync
- * se muestra sin bloquear.
+ * se muestra sin bloquear. Tocar un evento abre su hoja de detalle (corregir
+ * o anular); "Más" lleva a los registros de Salud, Crecimiento y Nota.
  */
 export function VistaHoy({
   zonaHoraria,
@@ -32,6 +37,8 @@ export function VistaHoy({
   const estado = useEstadoHoy(modulo, motor);
   const registro = useRegistroRapido(modulo);
   const ahora = useTicTac(() => reloj.ahora(), 1_000);
+  const navegar = useNavigate();
+  const [seleccionado, setSeleccionado] = useState<FilaEvento | null>(null);
 
   return (
     <div className="flex flex-col gap-4 px-5 pt-2 pb-24 md:pb-20">
@@ -50,6 +57,7 @@ export function VistaHoy({
             eventos={estado.eventosHoy}
             zonaHoraria={zonaHoraria}
             ahora={ahora}
+            onSeleccionar={setSeleccionado}
           />
         </>
       )}
@@ -64,7 +72,19 @@ export function VistaHoy({
           onCancelar={registro.cancelarSelector}
         />
       )}
-      <BarraRegistro onRegistrar={(tipo) => void registro.registrar(tipo)} />
+      <BarraRegistro
+        onRegistrar={(tipo) => void registro.registrar(tipo)}
+        onAbrirMas={() => navegar("/mas")}
+      />
+      {seleccionado && (
+        <HojaDetalleEvento
+          evento={seleccionado}
+          modulo={modulo}
+          reloj={reloj}
+          zonaHoraria={zonaHoraria}
+          onCerrar={() => setSeleccionado(null)}
+        />
+      )}
     </div>
   );
 }

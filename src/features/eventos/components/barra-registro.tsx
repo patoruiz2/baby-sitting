@@ -2,13 +2,14 @@ import type { TipoRapido } from "../hooks/use-registro-rapido";
 
 /**
  * Barra fija de registro rápido de "Hoy": un toque registra con la hora actual
- * y la última configuración usada. "Más" (Salud, Crecimiento y Nota) llega en
- * el ticket 04.
+ * y la última configuración usada. "Más" abre Salud, Crecimiento y Nota.
  */
 export function BarraRegistro({
   onRegistrar,
+  onAbrirMas,
 }: {
   onRegistrar: (tipo: TipoRapido) => void;
+  onAbrirMas: () => void;
 }) {
   const boton =
     "min-h-12 rounded-xl border border-borde bg-fondo px-2 text-sm font-semibold text-texto focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acento active:bg-acento active:text-sobre-acento disabled:opacity-50";
@@ -24,9 +25,13 @@ export function BarraRegistro({
         <button type="button" className={boton} onClick={() => onRegistrar("sueño")}>
           Sueño
         </button>
-        <button type="button" className={boton} disabled title="Salud, Crecimiento y Nota llegan en la próxima versión">
+        <button
+          type="button"
+          className={boton}
+          onClick={onAbrirMas}
+          aria-label="Más: Salud, Crecimiento y Nota"
+        >
           Más
-          <span className="sr-only"> (próximamente)</span>
         </button>
       </div>
     </div>
