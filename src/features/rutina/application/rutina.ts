@@ -419,6 +419,42 @@ export function crearModuloRutina(deps: DependenciasRutina) {
     );
   }
 
+  /**
+   * Lectura para la pantalla: rutinas activas del bebé y sus pasos de
+   * plantilla. Excluye las borradas lógicamente; los pasos van ordenados por
+   * `orden` y, a igualdad, por hora.
+   */
+  async function plantillas(): Promise<{ rutinas: FilaRutina[]; pasos: FilaPasoPlantilla[] }> {
+    const contexto = await repositorio.contexto();
+    if (!contexto) return { rutinas: [], pasos: [] };
+    const esDelBebe = (f: { hogar_id: string; bebe_id: string }) =>
+      f.hogar_id === contexto.hogarId && f.bebe_id === contexto.bebeId;
+    const [rutinas, pasos] = await Promise.all([
+      repositorio.rutinas(),
+      repositorio.pasosPlantilla(),
+    ]);
+    return {
+      rutinas: rutinas
+        .filter((r) => esDelBebe(r) && r.eliminado_en === null)
+        .sort((a, b) => a.creado_en.localeCompare(b.creado_en)),
+      pasos: pasos
+        .filter((p) => esDelBebe(p) && p.eliminado_en === null)
+        .sort((a, b) => a.orden - b.orden || a.hora.localeCompare(b.hora)),
+    };
+  }
+
+  /** ¿La fecha ya está abierta (existe marcador de día)? Lo usa la oferta
+   *  "Aplicar a este día": solo se ofrece si el día ya tiene pasos. */
+  async function diaAbierto(fecha: string): Promise<boolean> {
+    const contexto = await repositorio.contexto();
+    if (!contexto) return false;
+    validarFechaLocal(fecha);
+    const marcadores = await repositorio.marcadores();
+    return marcadores.some(
+      (m) => m.hogar_id === contexto.hogarId && m.bebe_id === contexto.bebeId && m.fecha === fecha,
+    );
+  }
+
   // --- Días ---------------------------------------------------------------
 
   /**
@@ -831,6 +867,9 @@ export function crearModuloRutina(deps: DependenciasRutina) {
 
   return {
     ahora,
+
+    plantillas,
+    diaAbierto,
 
     crearRutina,
     actualizarRutina,

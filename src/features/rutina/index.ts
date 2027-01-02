@@ -8,6 +8,7 @@ export type {
   ParchePaso,
   PasoDiaConEstado,
 } from "./application/rutina";
+export { PantallaRutina } from "./components/pantalla-rutina";
 export { ErrorRutina } from "./application/validacion";
 export type { CodigoErrorRutina } from "./application/validacion";
 export { crearRepositorioRutinaDexie } from "./data/repositorio-rutina-dexie";

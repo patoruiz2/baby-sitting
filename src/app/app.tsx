@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
 import { FormularioRuta, PantallaMas, VistaHoy } from "../features/eventos";
 import { AccesoHogar, CabeceraBebe, GestionDeInvitaciones } from "../features/hogar";
+import { PantallaRutina } from "../features/rutina";
 import type { MotorSincronizacion } from "../platform/sincronizacion";
 import { secciones, Shell } from "./shell";
 import type { Servicios } from "./servicios";
@@ -86,16 +87,30 @@ export function App({ servicios }: { servicios: Servicios }) {
                   key={s.ruta}
                   path={s.ruta}
                   element={
-                    <section className="px-5 pt-6">
-                      <h1 className="text-3xl font-semibold">{s.nombre}</h1>
-                      {s.ruta === "/ajustes" ? (
-                        <GestionDeInvitaciones hogar={hogar} />
-                      ) : (
-                        <p className="mt-6 rounded-2xl bg-superficie p-6 text-center text-tenue">
-                          Esta sección va a estar disponible pronto.
-                        </p>
-                      )}
-                    </section>
+                    s.ruta === "/rutina" ? (
+                      <div className="px-5 pt-6">
+                        <h1 className="text-3xl font-semibold">{s.nombre}</h1>
+                        <div className="mt-4">
+                          <PantallaRutina
+                            modulo={servicios.rutina}
+                            motor={servicios.motor}
+                            reloj={servicios.reloj}
+                            zonaHoraria={hogar.zonaHoraria}
+                          />
+                        </div>
+                      </div>
+                    ) : (
+                      <section className="px-5 pt-6">
+                        <h1 className="text-3xl font-semibold">{s.nombre}</h1>
+                        {s.ruta === "/ajustes" ? (
+                          <GestionDeInvitaciones hogar={hogar} />
+                        ) : (
+                          <p className="mt-6 rounded-2xl bg-superficie p-6 text-center text-tenue">
+                            Esta sección va a estar disponible pronto.
+                          </p>
+                        )}
+                      </section>
+                    )
                   }
                 />
               ))}

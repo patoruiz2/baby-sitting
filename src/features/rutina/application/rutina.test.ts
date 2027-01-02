@@ -938,6 +938,48 @@ describe("aplicar a este día", () => {
   });
 });
 
+// --- Lecturas para la pantalla ------------------------------------------------
+
+describe("plantillas y diaAbierto (lecturas para la pantalla)", () => {
+  it("plantillas devuelve solo las activas y los pasos ordenados", async () => {
+    const { modulo, repositorio } = crearDispositivo(BASE, {
+      rutinas: [
+        filaRutina({ id: "rutina-1", nombre: "Semana" }),
+        filaRutina({ id: "rutina-2", nombre: "Finde", dias_semana: [6, 7] }),
+        filaRutina({ id: "rutina-muerta", nombre: "Muerta", eliminado_en: BASE }),
+      ],
+      pasos_plantilla: [
+        filaPasoPlantilla({ id: "paso-b", rutina_id: "rutina-1", hora: "12:30", orden: 1 }),
+        filaPasoPlantilla({ id: "paso-a", rutina_id: "rutina-1", hora: "08:00", orden: 0 }),
+        filaPasoPlantilla({
+          id: "paso-muerto",
+          rutina_id: "rutina-muerta",
+          eliminado_en: BASE,
+        }),
+      ],
+    });
+    const { rutinas, pasos } = await modulo.plantillas();
+    expect(rutinas.map((r) => r.id)).toEqual(["rutina-1", "rutina-2"]);
+    expect(pasos.map((p) => p.id)).toEqual(["paso-a", "paso-b"]);
+    // La lectura no escribe filas ni mutaciones.
+    expect(repositorio.filas().rutinas).toHaveLength(3);
+    expect(repositorio.encoladas()).toHaveLength(0);
+  });
+
+  it("diaAbierto es falso hasta que la fecha se materializa", async () => {
+    const { modulo } = crearDispositivo(BASE, plantillaSemana());
+    expect(await modulo.diaAbierto("2026-12-30")).toBe(false);
+    await modulo.materializarFecha("2026-12-30");
+    expect(await modulo.diaAbierto("2026-12-30")).toBe(true);
+    expect(await modulo.diaAbierto("2026-12-31")).toBe(false);
+  });
+
+  it("diaAbierto rechaza una fecha inválida", async () => {
+    const { modulo } = crearDispositivo(BASE);
+    await expect(modulo.diaAbierto("30-12-2026")).rejects.toThrow(ErrorRutina);
+  });
+});
+
 // --- Observadores -------------------------------------------------------------
 
 describe("observarCambios", () => {
