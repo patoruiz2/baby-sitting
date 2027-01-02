@@ -228,3 +228,74 @@ describe("convergencia entre teléfonos", () => {
     expect(filaAna?.datos).toMatchObject({ fin_estimado: true });
   });
 });
+
+describe("última mutación en llegar gana (LWW por secuencia del servidor)", () => {
+  it("con relojes invertidos gana la corrección que llega última, no la de hora mayor", async () => {
+    const servidor = crearServidorFalso();
+    // Ana a las 14:00; el otro teléfono con el reloj dos horas atrás (skew).
+    const ana = await crearDispositivo(servidor.conectar(), "2026-12-30T14:00:00Z");
+    const otro = await crearSegundoDispositivo(servidor.conectar(), "2026-12-30T12:00:00Z");
+
+    const { evento } = await ana.eventos.registrarSalud({
+      subtipo: "temperatura",
+      valor_c: 37.5,
+    });
+    await ana.motor.sincronizar();
+    await otro.motor.sincronizar(); // ambos tienen la fila base
+
+    servidor.desconectar();
+    // Ana corrige con su reloj (14:00)...
+    await ana.eventos.corregirEvento(evento.id, { datos: { valor_c: 38.2 } as never });
+    // ...y el otro corrige con un reloj dos horas atrás (12:00).
+    await otro.eventos.corregirEvento(evento.id, { datos: { valor_c: 36.9 } as never });
+    servidor.reconectar();
+
+    // Ana sube primero: su corrección se aplica (secuencia N).
+    await ana.motor.sincronizar();
+    // El otro sube después: la suya se aplica encima y gana (secuencia N+1),
+    // aunque su editado_en (12:00) sea anterior al de Ana (14:00).
+    await otro.motor.sincronizar();
+    // Ana jala de nuevo: adopta la fila canónica del servidor.
+    await ana.motor.sincronizar();
+
+    const filaAna = await ana.base.eventos.get(evento.id);
+    const filaOtro = await otro.base.eventos.get(evento.id);
+    expect(filaAna!.datos).toEqual({ valor_c: 36.9 });
+    expect(filaOtro!.datos).toEqual({ valor_c: 36.9 });
+    // La marca de auditoría es la hora del dispositivo que ganó por llegada,
+    // aunque sea la más temprana: editado_en nunca se usa para ordenar.
+    expect(filaAna!.editado_en).toBe("2026-12-30T12:00:00.000Z");
+    expect(filaAna!.secuencia).toBeGreaterThan(0);
+    expect(filaAna!.secuencia).toBe(filaOtro!.secuencia); // convergieron
+  });
+
+  it("la anulación gana: una corrección offline que llega después se rechaza", async () => {
+    const servidor = crearServidorFalso();
+    const ana = await crearDispositivo(servidor.conectar());
+    const otro = await crearSegundoDispositivo(servidor.conectar());
+
+    const { evento } = await ana.eventos.registrarToma(TOMA_PECHO);
+    await ana.motor.sincronizar();
+    await otro.motor.sincronizar();
+
+    servidor.desconectar();
+    await ana.eventos.corregirEvento(evento.id, { nota: "corregida offline" });
+    await otro.eventos.anularEvento(evento.id);
+    servidor.reconectar();
+
+    // El otro sube primero: la anulación se aplica (tombstone).
+    await otro.motor.sincronizar();
+    // Ana sube después: su corrección llega a una fila anulada y se rechaza;
+    // el pull de ese mismo sync le trae el tombstone y pisa su versión local.
+    await ana.motor.sincronizar();
+
+    const rechazada = (await ana.base.outbox.toArray()).find(
+      (f) => f.mutacion.tipo === "corregir_evento",
+    );
+    expect(rechazada).toMatchObject({ estado: "rechazada" });
+
+    const fila = await ana.base.eventos.get(evento.id);
+    expect(fila?.anulado_en).not.toBeNull(); // anulación final, tombstone
+    expect(fila?.nota).toBeNull(); // la corrección offline no sobrevive
+  });
+});
