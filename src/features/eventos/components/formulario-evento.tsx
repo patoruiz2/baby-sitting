@@ -29,6 +29,204 @@ function Contador({ valor, max }: { valor: string; max: number }) {
   );
 }
 
+/** Estado del formulario; cada grupo de campos es un componente que lo recibe. */
+type Formulario = ReturnType<typeof useFormularioEvento>;
+
+/** Título del formulario: el de corrección, o el del tipo en alta. */
+function tituloDe(tipo: TipoFormulario, esCorreccion: boolean): string {
+  if (esCorreccion) return "Corregir evento";
+  if (tipo === "salud") return "Salud";
+  if (tipo === "crecimiento") return "Crecimiento";
+  return "Nota";
+}
+
+function CamposMedicacion({ f }: { f: Formulario }) {
+  return (
+    <>
+      <Campo
+        etiqueta="Nombre"
+        placeholder="Ej.: Paracetamol"
+        value={f.campo("nombre")}
+        error={f.errores.nombre}
+        onChange={(e) => f.setCampo("nombre", e.target.value)}
+        maxLength={80}
+      />
+      <div className="grid grid-cols-2 gap-3">
+        <Campo
+          etiqueta="Dosis"
+          inputMode="decimal"
+          placeholder="Ej.: 37,5"
+          value={f.campo("dosis")}
+          error={f.errores.dosis}
+          onChange={(e) => f.setCampo("dosis", e.target.value)}
+        />
+        <CampoSelector
+          etiqueta="Unidad"
+          opciones={UNIDADES}
+          value={f.campo("unidad")}
+          onChange={(e) => f.setCampo("unidad", e.target.value)}
+        />
+      </div>
+      <Campo
+        etiqueta="Vía (opcional)"
+        placeholder="Ej.: oral"
+        value={f.campo("via")}
+        error={f.errores.via}
+        onChange={(e) => f.setCampo("via", e.target.value)}
+        maxLength={80}
+      />
+    </>
+  );
+}
+
+function CamposTemperatura({ f }: { f: Formulario }) {
+  return (
+    <>
+      <Campo
+        etiqueta="Temperatura (°C)"
+        inputMode="decimal"
+        placeholder="Ej.: 37,5"
+        value={f.campo("valor_c")}
+        error={f.errores.valor_c}
+        onChange={(e) => f.setCampo("valor_c", e.target.value)}
+      />
+      <CampoSelector
+        etiqueta="Método (opcional)"
+        opciones={METODOS}
+        opcionVacia="Sin especificar"
+        value={f.campo("metodo")}
+        onChange={(e) => f.setCampo("metodo", e.target.value)}
+      />
+    </>
+  );
+}
+
+function CamposSintoma({ f }: { f: Formulario }) {
+  return (
+    <>
+      <Campo
+        etiqueta="Descripción"
+        placeholder="Ej.: congestión nasal"
+        value={f.campo("descripcion")}
+        error={f.errores.descripcion}
+        onChange={(e) => f.setCampo("descripcion", e.target.value)}
+        maxLength={250}
+      />
+      <CampoSelector
+        etiqueta="Intensidad (opcional)"
+        opciones={INTENSIDADES}
+        opcionVacia="Sin especificar"
+        value={f.campo("intensidad")}
+        onChange={(e) => f.setCampo("intensidad", e.target.value)}
+      />
+    </>
+  );
+}
+
+function CamposCrecimiento({ f }: { f: Formulario }) {
+  return (
+    <>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Campo
+          etiqueta="Peso (kg)"
+          inputMode="decimal"
+          placeholder="Ej.: 8,2"
+          value={f.campo("peso_kg")}
+          error={f.errores.peso_kg}
+          onChange={(e) => f.setCampo("peso_kg", e.target.value)}
+        />
+        <Campo
+          etiqueta="Talla (cm)"
+          inputMode="decimal"
+          placeholder="Ej.: 65,0"
+          value={f.campo("talla_cm")}
+          error={f.errores.talla_cm}
+          onChange={(e) => f.setCampo("talla_cm", e.target.value)}
+        />
+        <Campo
+          etiqueta="Perímetro (cm)"
+          inputMode="decimal"
+          placeholder="Ej.: 41,0"
+          value={f.campo("perimetro_cm")}
+          error={f.errores.perimetro_cm}
+          onChange={(e) => f.setCampo("perimetro_cm", e.target.value)}
+        />
+      </div>
+      {f.errores.crecimiento && <Aviso tipo="error">{f.errores.crecimiento}</Aviso>}
+    </>
+  );
+}
+
+function CamposNota({ f }: { f: Formulario }) {
+  return (
+    <>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="nota-texto" className="font-medium">
+          Texto
+        </label>
+        <textarea
+          id="nota-texto"
+          value={f.campo("texto")}
+          onChange={(e) => f.setCampo("texto", e.target.value)}
+          aria-invalid={f.errores.texto ? true : undefined}
+          rows={4}
+          maxLength={NOTA_MAX}
+          className="min-h-24 w-full rounded-xl border border-borde bg-superficie px-3 text-base text-texto focus:outline-2 focus:outline-acento aria-invalid:border-error"
+        />
+        <Contador valor={f.campo("texto")} max={NOTA_MAX} />
+        {f.errores.texto && (
+          <p role="alert" className="text-sm text-error">
+            {f.errores.texto}
+          </p>
+        )}
+      </div>
+      <CampoSelector
+        etiqueta="Categoría"
+        opciones={CATEGORIAS}
+        value={f.campo("categoria")}
+        onChange={(e) => f.setCampo("categoria", e.target.value)}
+      />
+    </>
+  );
+}
+
+/** Nota libre opcional con contador (Salud y Crecimiento; las Nota no la llevan). */
+function NotaLibre({ f }: { f: Formulario }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor="nota-libre" className="font-medium">
+        Nota (opcional)
+      </label>
+      <textarea
+        id="nota-libre"
+        value={f.notaLibre}
+        onChange={(e) => f.setNotaLibre(e.target.value)}
+        aria-invalid={f.errores.notaLibre ? true : undefined}
+        rows={2}
+        maxLength={NOTA_MAX}
+        className="min-h-16 w-full rounded-xl border border-borde bg-superficie px-3 text-base text-texto focus:outline-2 focus:outline-acento aria-invalid:border-error"
+      />
+      <Contador valor={f.notaLibre} max={NOTA_MAX} />
+      {f.errores.notaLibre && (
+        <p role="alert" className="text-sm text-error">
+          {f.errores.notaLibre}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Campos según el tipo: Salud despliega según el subtipo elegido. */
+function CamposPorTipo({ f, tipo }: { f: Formulario; tipo: TipoFormulario }) {
+  if (tipo === "salud") {
+    if (f.subtipo === "medicación") return <CamposMedicacion f={f} />;
+    if (f.subtipo === "temperatura") return <CamposTemperatura f={f} />;
+    return <CamposSintoma f={f} />;
+  }
+  if (tipo === "crecimiento") return <CamposCrecimiento f={f} />;
+  return <CamposNota f={f} />;
+}
+
 /**
  * Formulario único de alta y corrección de un evento secundario (Salud,
  * Crecimiento, Nota). En corrección llega precargado y sin selector de
@@ -58,14 +256,6 @@ export function FormularioEvento({
   const esSalud = tipo === "salud";
   const muestraNotaLibre = tipo !== "nota";
 
-  const titulo = f.esCorreccion
-    ? "Corregir evento"
-    : tipo === "salud"
-      ? "Salud"
-      : tipo === "crecimiento"
-        ? "Crecimiento"
-        : "Nota";
-
   return (
     <form
       className="flex flex-col gap-4"
@@ -74,7 +264,7 @@ export function FormularioEvento({
         void f.enviar();
       }}
     >
-      <h2 className="text-lg font-semibold">{titulo}</h2>
+      <h2 className="text-lg font-semibold">{tituloDe(tipo, f.esCorreccion)}</h2>
 
       {f.errorGlobal && <Aviso tipo="error">{f.errorGlobal}</Aviso>}
 
@@ -95,145 +285,7 @@ export function FormularioEvento({
         </div>
       )}
 
-      {esSalud && f.subtipo === "medicación" && (
-        <>
-          <Campo
-            etiqueta="Nombre"
-            placeholder="Ej.: Paracetamol"
-            value={f.campo("nombre")}
-            error={f.errores.nombre}
-            onChange={(e) => f.setCampo("nombre", e.target.value)}
-            maxLength={80}
-          />
-          <div className="grid grid-cols-2 gap-3">
-            <Campo
-              etiqueta="Dosis"
-              inputMode="decimal"
-              placeholder="Ej.: 37,5"
-              value={f.campo("dosis")}
-              error={f.errores.dosis}
-              onChange={(e) => f.setCampo("dosis", e.target.value)}
-            />
-            <CampoSelector
-              etiqueta="Unidad"
-              opciones={UNIDADES}
-              value={f.campo("unidad")}
-              onChange={(e) => f.setCampo("unidad", e.target.value)}
-            />
-          </div>
-          <Campo
-            etiqueta="Vía (opcional)"
-            placeholder="Ej.: oral"
-            value={f.campo("via")}
-            error={f.errores.via}
-            onChange={(e) => f.setCampo("via", e.target.value)}
-            maxLength={80}
-          />
-        </>
-      )}
-
-      {esSalud && f.subtipo === "temperatura" && (
-        <>
-          <Campo
-            etiqueta="Temperatura (°C)"
-            inputMode="decimal"
-            placeholder="Ej.: 37,5"
-            value={f.campo("valor_c")}
-            error={f.errores.valor_c}
-            onChange={(e) => f.setCampo("valor_c", e.target.value)}
-          />
-          <CampoSelector
-            etiqueta="Método (opcional)"
-            opciones={METODOS}
-            opcionVacia="Sin especificar"
-            value={f.campo("metodo")}
-            onChange={(e) => f.setCampo("metodo", e.target.value)}
-          />
-        </>
-      )}
-
-      {esSalud && f.subtipo === "síntoma" && (
-        <>
-          <Campo
-            etiqueta="Descripción"
-            placeholder="Ej.: congestión nasal"
-            value={f.campo("descripcion")}
-            error={f.errores.descripcion}
-            onChange={(e) => f.setCampo("descripcion", e.target.value)}
-            maxLength={250}
-          />
-          <CampoSelector
-            etiqueta="Intensidad (opcional)"
-            opciones={INTENSIDADES}
-            opcionVacia="Sin especificar"
-            value={f.campo("intensidad")}
-            onChange={(e) => f.setCampo("intensidad", e.target.value)}
-          />
-        </>
-      )}
-
-      {tipo === "crecimiento" && (
-        <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Campo
-              etiqueta="Peso (kg)"
-              inputMode="decimal"
-              placeholder="Ej.: 8,2"
-              value={f.campo("peso_kg")}
-              error={f.errores.peso_kg}
-              onChange={(e) => f.setCampo("peso_kg", e.target.value)}
-            />
-            <Campo
-              etiqueta="Talla (cm)"
-              inputMode="decimal"
-              placeholder="Ej.: 65,0"
-              value={f.campo("talla_cm")}
-              error={f.errores.talla_cm}
-              onChange={(e) => f.setCampo("talla_cm", e.target.value)}
-            />
-            <Campo
-              etiqueta="Perímetro (cm)"
-              inputMode="decimal"
-              placeholder="Ej.: 41,0"
-              value={f.campo("perimetro_cm")}
-              error={f.errores.perimetro_cm}
-              onChange={(e) => f.setCampo("perimetro_cm", e.target.value)}
-            />
-          </div>
-          {f.errores.crecimiento && <Aviso tipo="error">{f.errores.crecimiento}</Aviso>}
-        </>
-      )}
-
-      {tipo === "nota" && (
-        <>
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="nota-texto" className="font-medium">
-              Texto
-            </label>
-            <textarea
-              id="nota-texto"
-              value={f.campo("texto")}
-              onChange={(e) => f.setCampo("texto", e.target.value)}
-              aria-invalid={f.errores.texto ? true : undefined}
-              rows={4}
-              maxLength={NOTA_MAX}
-              className="min-h-24 w-full rounded-xl border border-borde bg-superficie px-3 text-base text-texto focus:outline-2 focus:outline-acento aria-invalid:border-error"
-            />
-            <Contador valor={f.campo("texto")} max={NOTA_MAX} />
-            {f.errores.texto && (
-              <p role="alert" className="text-sm text-error">
-                {f.errores.texto}
-              </p>
-            )}
-          </div>
-          <CampoSelector
-            etiqueta="Categoría"
-            opciones={CATEGORIAS}
-            value={f.campo("categoria")}
-            onChange={(e) => f.setCampo("categoria", e.target.value)}
-          />
-        </>
-      )}
+      <CamposPorTipo f={f} tipo={tipo} />
 
       <Campo
         etiqueta="Hora"
@@ -243,28 +295,7 @@ export function FormularioEvento({
         onChange={(e) => f.setHora(e.target.value)}
       />
 
-      {muestraNotaLibre && (
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="nota-libre" className="font-medium">
-            Nota (opcional)
-          </label>
-          <textarea
-            id="nota-libre"
-            value={f.notaLibre}
-            onChange={(e) => f.setNotaLibre(e.target.value)}
-            aria-invalid={f.errores.notaLibre ? true : undefined}
-            rows={2}
-            maxLength={NOTA_MAX}
-            className="min-h-16 w-full rounded-xl border border-borde bg-superficie px-3 text-base text-texto focus:outline-2 focus:outline-acento aria-invalid:border-error"
-          />
-          <Contador valor={f.notaLibre} max={NOTA_MAX} />
-          {f.errores.notaLibre && (
-            <p role="alert" className="text-sm text-error">
-              {f.errores.notaLibre}
-            </p>
-          )}
-        </div>
-      )}
+      {muestraNotaLibre && <NotaLibre f={f} />}
 
       <div className="flex gap-2">
         <Boton type="submit" disabled={f.guardando}>

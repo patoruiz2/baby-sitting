@@ -74,7 +74,8 @@ function camposDesdeEvento(evento: FilaEvento): CamposFormulario {
 /** Resultado de validar los campos de un tipo: o los datos, o los errores. */
 type Construido = { ok: true; datos: Record<string, unknown> } | { ok: false; errores: Errores };
 
-function construirCampos(
+/** Exportada sólo para pruebas: la validación de campos vive aquí y no en la UI. */
+export function construirCampos(
   tipo: TipoFormulario,
   subtipo: SubtipoSaludFormulario,
   campos: CamposFormulario,
@@ -124,15 +125,16 @@ function construirCampos(
     const pesoTexto = textoDe(campos, "peso_kg").trim();
     const tallaTexto = textoDe(campos, "talla_cm").trim();
     const perimetroTexto = textoDe(campos, "perimetro_cm").trim();
+    // Campo vacío: ausente (los tres son opcionales, pero hace falta al menos
+    // uno). `parsearNumero` devuelve `null` si el texto no parsea: comparar con
+    // `undefined` no catchaba los inválidos y los guardaba como null en `datos`.
     const peso = pesoTexto === "" ? undefined : parsearNumero(pesoTexto, 0.5, 50, 1);
     const talla = tallaTexto === "" ? undefined : parsearNumero(tallaTexto, 30, 120, 1);
     const perimetro =
       perimetroTexto === "" ? undefined : parsearNumero(perimetroTexto, 20, 60, 1);
-    if (pesoTexto !== "" && peso === undefined)
-      errores.peso_kg = "Peso entre 0,5 y 50 kg, con un decimal.";
-    if (tallaTexto !== "" && talla === undefined)
-      errores.talla_cm = "Talla entre 30 y 120 cm, con un decimal.";
-    if (perimetroTexto !== "" && perimetro === undefined)
+    if (peso === null) errores.peso_kg = "Peso entre 0,5 y 50 kg, con un decimal.";
+    if (talla === null) errores.talla_cm = "Talla entre 30 y 120 cm, con un decimal.";
+    if (perimetro === null)
       errores.perimetro_cm = "Perímetro entre 20 y 60 cm, con un decimal.";
     if (peso === undefined && talla === undefined && perimetro === undefined)
       errores.crecimiento = "Ingresá al menos un valor: peso, talla o perímetro.";

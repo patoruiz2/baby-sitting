@@ -74,10 +74,10 @@ export function HojaDetalleEvento({
               <button
                 type="button"
                 className="min-h-12 flex-1 rounded-xl bg-error px-4 font-semibold text-white"
-                onClick={() => {
-                  void anulacion.confirmar().then((ok) => {
-                    if (ok) onCerrar();
-                  });
+                onClick={async () => {
+                  // `confirmar` no rechaza (captura y devuelve false): el
+                  // await no deja promesas flotantes en el handler.
+                  if (await anulacion.confirmar()) onCerrar();
                 }}
               >
                 Sí, anular

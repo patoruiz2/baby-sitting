@@ -72,15 +72,18 @@ export function describirEvento(fila: FilaEvento): string {
       return `Síntoma: ${descripcion}${detalle}`;
     }
     case "crecimiento": {
+      // `typeof` y no `!== undefined`: un null de JSON (filas viejas o payloads
+      // malformados) no debe mostrarse como "0,0"; el servidor ya lo rechaza.
       const { peso_kg, talla_cm, perimetro_cm } = fila.datos as {
-        peso_kg?: number;
-        talla_cm?: number;
-        perimetro_cm?: number;
+        peso_kg?: number | null;
+        talla_cm?: number | null;
+        perimetro_cm?: number | null;
       };
       const partes: string[] = [];
-      if (peso_kg !== undefined) partes.push(`${formatearNumero(peso_kg, 1)} kg`);
-      if (talla_cm !== undefined) partes.push(`${formatearNumero(talla_cm, 1)} cm`);
-      if (perimetro_cm !== undefined) partes.push(`${formatearNumero(perimetro_cm, 1)} cm`);
+      if (typeof peso_kg === "number") partes.push(`${formatearNumero(peso_kg, 1)} kg`);
+      if (typeof talla_cm === "number") partes.push(`${formatearNumero(talla_cm, 1)} cm`);
+      if (typeof perimetro_cm === "number")
+        partes.push(`${formatearNumero(perimetro_cm, 1)} cm`);
       return `Crecimiento: ${partes.join(" · ")}`;
     }
     case "nota": {

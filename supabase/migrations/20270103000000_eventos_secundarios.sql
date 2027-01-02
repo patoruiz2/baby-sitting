@@ -36,7 +36,13 @@ alter table public.eventos
 -- sin acentos (vía -> via, método -> metodo, etc.; los acentos son de UI).
 create or replace function privado.evento_valido(f jsonb) returns boolean
 language sql stable set search_path = '' as $$
-  select
+  -- coalesce(..., false): `#>>` sobre una clave ausente o sobre un null de
+  -- JSON devuelve SQL NULL, y la lógica de tres valores propaga NULL por la
+  -- conjunción. Sin el coalesce la función devolvía NULL (p. ej. con
+  -- `{"peso_kg": null}`) y `if not NULL` no es verdadero: la fila se insertaba.
+  -- Los RPC comparan con `is not true` como segunda barrera: sólo se acepta lo
+  -- demostrablemente válido.
+  select coalesce(
     (f ->> 'id') ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
     and f ->> 'tipo' in ('toma', 'pañal', 'sueño', 'salud', 'crecimiento', 'nota')
     and (
@@ -46,6 +52,19 @@ language sql stable set search_path = '' as $$
     )
     and f ->> 'ocurrido_en' is not null
     and (f ->> 'nota' is null or char_length(f ->> 'nota') <= 250)
+    -- Ningún valor de `datos` puede ser un null de JSON explícito: los campos
+    -- opcionales se omiten, no se mandan en null. Un null de JSON no es SQL
+    -- NULL: colaba filas como {"peso_kg": null} que la UI mostraba como "0,0".
+    and not exists (
+      select 1
+      from jsonb_each(
+        case when jsonb_typeof(f -> 'datos') = 'object'
+             then f -> 'datos'
+             else '{}'::jsonb
+        end
+      ) as campo
+      where jsonb_typeof(campo.value) = 'null'
+    )
     and (
       case f ->> 'tipo'
         when 'toma' then
@@ -113,7 +132,9 @@ language sql stable set search_path = '' as $$
           and f #>> '{datos,categoria}' in ('hito', 'vacuna', 'otro')
         else false
       end
-    )
+    ),
+    false
+  );
 $$;
 
 -- 4. Corrección en el lugar: parche de ocurrido_en/termina_en/datos/nota.
@@ -148,7 +169,7 @@ begin
       case mut ->> 'tipo'
         when 'crear_evento' then
           fila := mut -> 'evento';
-          if not privado.evento_valido(fila) then
+          if privado.evento_valido(fila) is not true then
             raise exception 'evento_invalido';
           end if;
           if (fila ->> 'registrado_por') is distinct from (select auth.uid())::text then
@@ -307,7 +328,7 @@ begin
             actual := jsonb_set(actual, '{datos}', actual -> 'datos' || coalesce(mut -> 'datos', '{}'::jsonb), true);
           end if;
 
-          if not privado.evento_valido(actual) then
+          if privado.evento_valido(actual) is not true then
             raise exception 'evento_invalido';
           end if;
           -- Un sueno abierto no puede convivir con otro del mismo bebé.

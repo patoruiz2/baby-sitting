@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { FilaEvento, Mutacion } from "../../src/platform/servidor";
+import type { DatosEvento, FilaEvento, Mutacion } from "../../src/platform/servidor";
 import {
   admin,
   pedidoAlta,
@@ -182,6 +182,38 @@ describe("evento_valido repite las reglas del cliente", () => {
       }),
     },
     {
+      // Hallazgo de QA: el cliente con el bug mandaba esto y el servidor lo
+      // insertaba — `evento_valido` devolvía SQL NULL (`#>>` sobre un null de
+      // JSON) y `if not NULL` no dispara el rechazo.
+      nombre: "crecimiento con peso_kg null explícito",
+      ev: evento({
+        id: crypto.randomUUID(),
+        tipo: "crecimiento",
+        ocurrido_en: "2026-12-30T14:00:00.000Z",
+        datos: { peso_kg: null } as unknown as DatosEvento,
+      }),
+    },
+    {
+      nombre: "crecimiento con un null explícito junto a un valor válido",
+      ev: evento({
+        id: crypto.randomUUID(),
+        tipo: "crecimiento",
+        ocurrido_en: "2026-12-30T14:00:00.000Z",
+        datos: { peso_kg: 8.2, talla_cm: null } as unknown as DatosEvento,
+      }),
+    },
+    {
+      // La misma clase de NULL-propagación afectaba a `lado` en pecho.
+      nombre: "toma de pecho con lado null explícito",
+      ev: evento({
+        id: crypto.randomUUID(),
+        tipo: "toma",
+        subtipo: "pecho",
+        ocurrido_en: "2026-12-30T14:00:00.000Z",
+        datos: { lado: null } as unknown as DatosEvento,
+      }),
+    },
+    {
       nombre: "nota con texto de 251 caracteres",
       ev: evento({
         id: crypto.randomUUID(),
@@ -262,6 +294,36 @@ describe("corregir_evento", () => {
     expect(fila.registrado_por).toBe(anaId);
   });
 
+  it("rechaza una corrección que fusiona un null explícito (evento_invalido)", async () => {
+    const servidor = servidorReal();
+    await servidor.ingresar(propio);
+    const ev = evento({
+      id: crypto.randomUUID(),
+      tipo: "crecimiento",
+      ocurrido_en: "2026-12-30T14:00:00.000Z",
+      datos: { peso_kg: 8.2 },
+    });
+    await servidor.pushEventos([crear(ev)]);
+
+    const [resultado] = await servidor.pushEventos([
+      {
+        id: crypto.randomUUID(),
+        tipo: "corregir_evento",
+        hogar_id: propio.hogarId,
+        evento_id: ev.id,
+        datos: { peso_kg: null } as unknown as Partial<DatosEvento>,
+        editado_en: "2026-12-30T14:10:00.000Z",
+        editado_por: anaId,
+      },
+    ]);
+    expect(resultado!.estado).toBe("rechazada");
+    expect(resultado!.motivo).toContain("evento_invalido");
+    // La fila queda intacta: el parche con null no se aplica.
+    const fila = await filaDe(ev.id);
+    expect(fila.datos).toMatchObject({ peso_kg: 8.2 });
+    expect(fila.editado_en).toBeNull();
+  });
+
   it("rechaza la corrección de una fila anulada (evento_anulado)", async () => {
     const servidor = servidorReal();
     await servidor.ingresar(propio);
@@ -327,15 +389,19 @@ describe("corregir_evento", () => {
   it("una corrección de sueño que lo deja abierto choca con otro abierto (sueno_abierto)", async () => {
     const servidor = servidorReal();
     await servidor.ingresar(propio);
+    // `fin_estimado` es obligatorio en el payload real de un sueño; antes el
+    // servidor lo colaba por la lógica de tres valores de `evento_valido`.
     const s1 = evento({
       id: crypto.randomUUID(),
       tipo: "sueño",
       ocurrido_en: "2026-12-30T13:00:00.000Z",
+      datos: { fin_estimado: false },
     });
     const s2 = evento({
       id: crypto.randomUUID(),
       tipo: "sueño",
       ocurrido_en: "2026-12-30T13:30:00.000Z",
+      datos: { fin_estimado: false },
     });
     // Al crearse S2, el servidor cierra S1 con fin estimado; S2 queda abierta.
     await servidor.pushEventos([crear(s1), crear(s2)]);
