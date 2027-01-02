@@ -1,5 +1,6 @@
 import type { FilaEvento } from "../../../platform/servidor";
 import type { Registrado } from "../application/eventos";
+import { formatearNumero } from "../../../shared/lib/numeros";
 import { duracionCorta } from "../../../shared/lib/tiempo";
 
 const LADOS: Record<string, string> = { izq: "izquierdo", der: "derecho", ambos: "ambos" };
@@ -8,6 +9,22 @@ const CONTENIDOS_BIBERON: Record<string, string> = {
   fórmula: "fórmula",
 };
 const CONTENIDOS_PANAL: Record<string, string> = { pis: "pis", popo: "popo", ambos: "ambos" };
+const METODOS_TEMP: Record<string, string> = {
+  axilar: "axilar",
+  rectal: "rectal",
+  ótico: "ótico",
+  frontal: "frontal",
+};
+const INTENSIDADES: Record<string, string> = {
+  leve: "leve",
+  moderada: "moderada",
+  fuerte: "fuerte",
+};
+const CATEGORIAS_NOTA: Record<string, string> = {
+  hito: "hito",
+  vacuna: "vacuna",
+  otro: "otro",
+};
 
 /** Texto visible del evento para la línea cronológica y los avisos. */
 export function describirEvento(fila: FilaEvento): string {
@@ -30,6 +47,46 @@ export function describirEvento(fila: FilaEvento): string {
         (new Date(fila.termina_en).getTime() - new Date(fila.ocurrido_en).getTime()) / 60_000;
       const finEstimado = (fila.datos as { fin_estimado: boolean }).fin_estimado;
       return `Durmió ${duracionCorta(minutos)}${finEstimado ? " (fin estimado)" : ""}`;
+    }
+    case "salud": {
+      if (fila.subtipo === "medicación") {
+        const { nombre, dosis, unidad, via } = fila.datos as {
+          nombre: string;
+          dosis: number;
+          unidad: string;
+          via?: string;
+        };
+        const detalle = via ? ` · ${via}` : "";
+        return `Medicación: ${nombre} ${formatearNumero(dosis, 1)} ${unidad}${detalle}`;
+      }
+      if (fila.subtipo === "temperatura") {
+        const { valor_c, metodo } = fila.datos as { valor_c: number; metodo?: string };
+        const detalle = metodo ? ` (${METODOS_TEMP[metodo] ?? metodo})` : "";
+        return `Temperatura: ${formatearNumero(valor_c, 1)} °C${detalle}`;
+      }
+      const { descripcion, intensidad } = fila.datos as {
+        descripcion: string;
+        intensidad?: string;
+      };
+      const detalle = intensidad ? ` (${INTENSIDADES[intensidad] ?? intensidad})` : "";
+      return `Síntoma: ${descripcion}${detalle}`;
+    }
+    case "crecimiento": {
+      const { peso_kg, talla_cm, perimetro_cm } = fila.datos as {
+        peso_kg?: number;
+        talla_cm?: number;
+        perimetro_cm?: number;
+      };
+      const partes: string[] = [];
+      if (peso_kg !== undefined) partes.push(`${formatearNumero(peso_kg, 1)} kg`);
+      if (talla_cm !== undefined) partes.push(`${formatearNumero(talla_cm, 1)} cm`);
+      if (perimetro_cm !== undefined) partes.push(`${formatearNumero(perimetro_cm, 1)} cm`);
+      return `Crecimiento: ${partes.join(" · ")}`;
+    }
+    case "nota": {
+      const { texto, categoria } = fila.datos as { texto: string; categoria: string };
+      const corta = texto.length > 60 ? `${texto.slice(0, 60)}…` : texto;
+      return `Nota (${CATEGORIAS_NOTA[categoria] ?? categoria}): ${corta}`;
     }
   }
 }
