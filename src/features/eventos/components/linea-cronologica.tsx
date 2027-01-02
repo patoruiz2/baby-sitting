@@ -5,16 +5,20 @@ import { describirEvento } from "./texto-evento";
 /**
  * Línea cronológica de eventos de hoy: arranca en el marcador "Ahora" y permite
  * scrollear hacia atrás. Los anulados no se dibujan (los filtró la aplicación).
+ * Cada evento es tocabe: abre la hoja de detalle para corregirlo o anularlo.
  */
 export function LineaCronologica({
   eventos,
   zonaHoraria,
   ahora,
+  onSeleccionar,
 }: {
   /** Eventos de hoy en orden ascendente de hora. */
   eventos: FilaEvento[];
   zonaHoraria: string;
   ahora: Date;
+  /** Abre el detalle del evento tocado. */
+  onSeleccionar: (evento: FilaEvento) => void;
 }) {
   const hora = momentoLocal(ahora, zonaHoraria).hora;
   return (
@@ -39,10 +43,20 @@ export function LineaCronologica({
                 aria-hidden
                 className="absolute -left-[1.35rem] top-2 size-2 rounded-full bg-tenue"
               />
-              <p className="text-sm text-tenue tabular-nums">
-                {momentoLocal(new Date(evento.ocurrido_en), zonaHoraria).hora}
-              </p>
-              <p>{describirEvento(evento)}</p>
+              <button
+                type="button"
+                className="block w-full rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-acento"
+                onClick={() => onSeleccionar(evento)}
+                aria-label={`Ver detalle: ${describirEvento(evento)}`}
+              >
+                <p className="text-sm text-tenue tabular-nums">
+                  {momentoLocal(new Date(evento.ocurrido_en), zonaHoraria).hora}
+                  {evento.editado_en !== null && (
+                    <span className="ml-1 text-xs">· editado</span>
+                  )}
+                </p>
+                <p>{describirEvento(evento)}</p>
+              </button>
             </li>
           ))}
         </ol>
