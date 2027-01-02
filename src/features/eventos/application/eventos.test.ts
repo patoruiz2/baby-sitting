@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { FilaEvento } from "../../../platform/servidor";
 import { crearRepositorioEventosEnMemoria } from "../data/repositorio-eventos-memoria";
 import { crearModuloEventos } from "./eventos";
+import type { PuenteRutina } from "./puente-rutina";
 import { ErrorEvento, NOTA_MAX, parsearNumero, validarNota } from "./validacion";
 
 const CONTEXTO = {
@@ -639,5 +640,105 @@ describe("anulación", () => {
     expect(reabierta.termina_en).toBeNull();
     expect(reabierta.datos).toMatchObject({ fin_estimado: false });
     expect(repositorio.encoladas().some((m) => m.tipo === "reabrir_sueno")).toBe(true);
+  });
+});
+
+describe("puente con rutina (ticket-05, D2)", () => {
+  /** Stub del puente: registra las llamadas y devuelve un desvío configurable. */
+  function crearPuente(desvio: number | null = null) {
+    const llamadas: { tipo: "emparejar" | "desvincular" | "reemparejar"; args: unknown[] }[] = [];
+    const puente: PuenteRutina = {
+      emparejarEvento: async (evento) => void llamadas.push({ tipo: "emparejar", args: [evento] }),
+      desvincularPorEvento: async (eventoId) =>
+        void llamadas.push({ tipo: "desvincular", args: [eventoId] }),
+      reemparejarPorCorreccion: async (evento, nuevaHora) => {
+        llamadas.push({ tipo: "reemparejar", args: [evento, nuevaHora] });
+        return desvio;
+      },
+    };
+    return { puente, llamadas };
+  }
+
+  function crearDispositivoConPuente(
+    inicio = "2026-12-30T14:00:00Z",
+    desvio: number | null = null,
+  ) {
+    const { reloj, avanzar } = crearReloj(inicio);
+    let n = 0;
+    const repositorio = crearRepositorioEventosEnMemoria(CONTEXTO);
+    const { puente, llamadas } = crearPuente(desvio);
+    const modulo = crearModuloEventos({
+      repositorio,
+      reloj,
+      generarId: () => `evento-${String(++n).padStart(4, "0")}`,
+      rutina: puente,
+    });
+    return { modulo, repositorio, llamadas, avanzar };
+  }
+
+  it("registrarToma pasa el evento nuevo al emparejamiento", async () => {
+    const { modulo, llamadas } = crearDispositivoConPuente();
+    const { evento } = await modulo.registrarToma(TOMA_PECHO);
+    expect(llamadas).toHaveLength(1);
+    expect(llamadas[0]!.tipo).toBe("emparejar");
+    expect(llamadas[0]!.args[0]).toBe(evento);
+  });
+
+  it("alternarSueno al iniciar empareja; al cerrar, no", async () => {
+    const { modulo, llamadas } = crearDispositivoConPuente();
+    await modulo.alternarSueno();
+    expect(llamadas.filter((l) => l.tipo === "emparejar")).toHaveLength(1);
+    llamadas.length = 0;
+    await modulo.alternarSueno(); // cierre: no es un evento nuevo
+    expect(llamadas).toHaveLength(0);
+  });
+
+  it("anularEvento desvincula el paso del día", async () => {
+    const { modulo, llamadas } = crearDispositivoConPuente();
+    const { evento } = await modulo.registrarToma(TOMA_PECHO);
+    llamadas.length = 0;
+    await modulo.anularEvento(evento.id);
+    expect(llamadas).toHaveLength(1);
+    expect(llamadas[0]).toMatchObject({ tipo: "desvincular", args: [evento.id] });
+  });
+
+  it("deshacer una toma desvincula (delega en anular)", async () => {
+    const { modulo, llamadas } = crearDispositivoConPuente();
+    const registro = await modulo.registrarToma(TOMA_PECHO);
+    llamadas.length = 0;
+    await modulo.deshacer(registro);
+    expect(llamadas.some((l) => l.tipo === "desvincular")).toBe(true);
+  });
+
+  it("corregir la hora reempareja y propaga el desvío a la UI", async () => {
+    const { modulo, llamadas, avanzar } = crearDispositivoConPuente(
+      "2026-12-30T14:00:00Z",
+      45,
+    );
+    const { evento } = await modulo.registrarToma(TOMA_PECHO);
+    avanzar(45 * 60_000); // ahora 14:45; corregir a 14:30 es una hora pasada.
+    const desvio = await modulo.corregirEvento(evento.id, {
+      ocurridoEn: new Date("2026-12-30T14:30:00Z"),
+    });
+    expect(desvio).toBe(45);
+    const reemparejar = llamadas.filter((l) => l.tipo === "reemparejar");
+    expect(reemparejar).toHaveLength(1);
+    // La hora corregida, truncada al minuto como quedó guardada, viaja al puente.
+    expect((reemparejar[0]!.args[1] as Date).toISOString()).toBe("2026-12-30T14:30:00.000Z");
+  });
+
+  it("corregir sin tocar la hora no reempareja", async () => {
+    const { modulo, llamadas } = crearDispositivoConPuente();
+    const { evento } = await modulo.registrarToma(TOMA_PECHO);
+    llamadas.length = 0;
+    expect(await modulo.corregirEvento(evento.id, { nota: "listo" })).toBeNull();
+    expect(llamadas.some((l) => l.tipo === "reemparejar")).toBe(false);
+  });
+
+  it("sin puente inyectado, registrar, anular y corregir funcionan igual", async () => {
+    const { modulo } = crearDispositivo(); // sin deps.rutina
+    const { evento } = await modulo.registrarToma(TOMA_PECHO);
+    expect(await modulo.corregirEvento(evento.id, { nota: "x" })).toBeNull();
+    await modulo.anularEvento(evento.id);
   });
 });

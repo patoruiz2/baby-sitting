@@ -218,7 +218,8 @@ describe("pull_eventos", () => {
     await servidor.pushEventos([crear(a), crear(b)]);
 
     const pull = await servidor.pullEventos(0);
-    expect(pull.version_esquema).toBe(2);
+    // El esquema 3 incorpora las secciones de rutina (ticket-05, D1).
+    expect(pull.version_esquema).toBe(3);
     expect(pull.eventos.map((e) => e.id).sort()).toEqual([a.id, b.id].sort());
     expect(pull.cursor).toBeGreaterThan(0);
   });
