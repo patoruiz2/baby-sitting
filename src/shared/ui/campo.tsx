@@ -50,12 +50,15 @@ export function CampoSelector({
   ayuda,
   error,
   opciones,
+  opcionVacia,
   ...props
-}: PropsMarco & SelectHTMLAttributes<HTMLSelectElement> & { opciones: string[] }) {
+}: PropsMarco &
+  SelectHTMLAttributes<HTMLSelectElement> & { opciones: string[]; opcionVacia?: string }) {
   return (
     <Marco etiqueta={etiqueta} ayuda={ayuda} error={error}>
       {(control) => (
         <select {...control} {...props}>
+          {opcionVacia !== undefined && <option value="">{opcionVacia}</option>}
           {opciones.map((o) => (
             <option key={o} value={o}>
               {o.replaceAll("_", " ")}
