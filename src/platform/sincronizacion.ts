@@ -16,6 +16,11 @@ export interface EstadoSincronizacion {
   ultimaSync: Date | null;
   /** Código del último intento fallido; null si el último intento salió bien. */
   error: string | null;
+  /** El último pull trajo filas de rutinas/pasos de plantilla. La
+   *  materialización perezosa (D8) debe re-dispararse: en un login fresco el
+   *  día puede haberse intentado materializar antes de que la plantilla
+   *  llegara, y quedarse sin abrir hasta un reload. */
+  rutinaActualizada: boolean;
 }
 
 export interface DependenciasSincronizacion {
@@ -51,6 +56,7 @@ export function crearMotorSincronizacion(deps: DependenciasSincronizacion): Moto
     pendientes: 0,
     ultimaSync: null,
     error: null,
+    rutinaActualizada: false,
   };
   const observadores = new Set<(estado: EstadoSincronizacion) => void>();
   let enCurso: Promise<void> | null = null;
@@ -133,10 +139,21 @@ export function crearMotorSincronizacion(deps: DependenciasSincronizacion): Moto
    *  plantilla primero, eventos después, marcadores y pasos del día al
    *  final, para que un vínculo `evento_id` nunca referencie un evento
    *  que todavía no está en la réplica. */
-  async function jalar() {
+  async function jalar(): Promise<boolean> {
     const fila = await deps.base.sync.get("eventos");
     const cursor = fila?.clave === "eventos" ? fila.cursor : 0;
     const respuesta = await deps.servidor.pullEventos(cursor);
+    // Hubo filas de rutinas o pasos del día: la materialización perezosa
+    // (D8) depende de que la plantilla llegue antes de decidirse si un día
+    // tiene rutina. Un pull que traiga esas filas debe re-dispararla (ver
+    // `useEstadoRutina`); de lo contrario, un login fresco que materializa
+    // antes de que el pull aterrice dejaría el día sin abrir hasta un reload.
+    const hayRutina = respuesta.rutinas.length > 0 || respuesta.pasos_plantilla.length > 0;
+    // El pull aplica las filas del servidor tal cual sobre la réplica. Una
+    // escritura local con mutación pendiente en el outbox puede pisarse acá de
+    // manera transitoria; la mutación sobrevive al pull y el próximo sync la
+    // reaplica (se auto-repara). Un merge pull-vs-outbox más estricto queda
+    // para un endurecimiento futuro del motor de sync.
     await deps.base.transaction(
       "rw",
       [
@@ -160,16 +177,19 @@ export function crearMotorSincronizacion(deps: DependenciasSincronizacion): Moto
         await deps.base.sync.put({ clave: "eventos", cursor: respuesta.cursor });
       },
     );
+    return hayRutina;
   }
 
   function sincronizar(): Promise<void> {
     if (enCurso) return enCurso;
     enCurso = (async () => {
-      cambiar({ sincronizando: true });
+      cambiar({ sincronizando: true, rutinaActualizada: false });
       try {
         await empujar();
-        await jalar();
-        cambiar({ error: null, ultimaSync: deps.reloj.ahora() });
+        const hayRutina = await jalar();
+        // `rutinaActualizada` lo consume `useEstadoRutina` para re-disparar la
+        // materialización perezosa cuando el pull trae la plantilla (D8).
+        cambiar({ error: null, ultimaSync: deps.reloj.ahora(), rutinaActualizada: hayRutina });
       } catch (e) {
         cambiar({ error: e instanceof ErrorServidor ? e.codigo : "desconocido" });
       } finally {

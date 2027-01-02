@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
-import type { MotorSincronizacion } from "../../../platform/sincronizacion";
+import type {
+  EstadoSincronizacion,
+  MotorSincronizacion,
+} from "../../../platform/sincronizacion";
 import type {
   EstadoDelDiaVista,
   PuenteRutinaUI,
@@ -12,6 +15,11 @@ import type {
  * y después de cada sync (el motor avisa en cada cambio), igual que
  * `useEstadoHoy`. La fecha se deriva del tic-tac de la vista, así el corte de
  * medianoche local reabre el día sin intervención.
+ *
+ * Un pull que traiga filas de rutina re-dispara la materialización
+ * (`rutinaActualizada`): en un login fresco la primera `materializarFecha`
+ * puede correr antes de que la plantilla llegue del servidor, y sin este
+ * re-disparo el día quedaría sin abrir hasta un reload (hallazgo de QA).
  */
 export function useEstadoRutina(
   puente: PuenteRutinaUI,
@@ -35,13 +43,21 @@ export function useEstadoRutina(
     };
     // D8: abrir la fecha materializa el día (idempotente) y devuelve el estado
     // ya actualizado; si la materialización falla, al menos se lee el día.
-    const alAbrir = ++peticion;
-    void puente
-      .materializarFecha(fecha)
-      .then((nuevo) => aplicar(nuevo, alAbrir))
-      .catch(() => recargar());
+    const materializar = () => {
+      const actual = ++peticion;
+      void puente
+        .materializarFecha(fecha)
+        .then((nuevo) => aplicar(nuevo, actual))
+        .catch(() => recargar());
+    };
+    materializar();
     const quitarPuente = puente.observarCambios(recargar);
-    const quitarMotor = motor.observar(recargar);
+    const quitarMotor = motor.observar((estadoSync: EstadoSincronizacion) => {
+      // Un sync que trajo rutina puede haber hecho que la plantilla llegara
+      // tarde: re-materializa (idempotente) en vez de solo releer.
+      if (estadoSync.rutinaActualizada) materializar();
+      else recargar();
+    });
     return () => {
       vigente = false;
       quitarPuente();

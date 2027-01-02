@@ -130,11 +130,44 @@ describe("pantalla Rutina", () => {
     expect(
       await screen.findByText('Miércoles pasó de "Semana" a esta rutina.'),
     ).toBeTruthy();
-    // Al cancelar, la lista muestra "Semana" sin el miércoles.
+    // Al cancelar, el reclamo se descarta: "Semana" conserva el miércoles y no
+    // queda ningún día huérfano (corrección del hallazgo de QA).
     await persona.click(within(form).getByRole("button", { name: "Cancelar" }));
+    expect(
+      await screen.findByRole("img", { name: /Días: Lunes, Martes, Miércoles, Jueves, Viernes/ }),
+    ).toBeTruthy();
+  });
+
+  it("al guardar, el día reclamado pasa de la otra rutina a la nueva", async () => {
+    const { persona } = await abrirRutina();
+    const semana = await crearRutina(persona, { nombre: "Semana", dias: [1, 2, 3, 4, 5] });
+    await agregarPasoYGuardar(persona, semana, "08:00");
+    expect(
+      await screen.findByRole("img", { name: /Días: Lunes, Martes, Miércoles, Jueves, Viernes/ }),
+    ).toBeTruthy();
+
+    // Segunda rutina que reclama el miércoles (3) y lo guarda.
+    await persona.click(screen.getByRole("button", { name: "Nueva rutina" }));
+    const form = await screen.findByRole("form", { name: "Nueva rutina" });
+    await persona.type(within(form).getByLabelText("Nombre (opcional)"), "Fines");
+    await persona.click(within(form).getByRole("button", { name: "Miércoles" }));
+    expect(
+      await screen.findByText('Miércoles pasó de "Semana" a esta rutina.'),
+    ).toBeTruthy();
+    await persona.click(within(form).getByRole("button", { name: "Guardar rutina" }));
+    await screen.findByRole("button", { name: "Nueva rutina" });
+    await vi.waitFor(() => {
+      expect(screen.queryByRole("form", { name: /rutina/i })).toBeNull();
+    });
+
+    // "Semana" pierde el miércoles y la nueva rutina lo gana. Las dos tarjetas
+    // se renderizan en pasadas distintas (el reclamo y el alta son dos
+    // escrituras), así que se espera cada una con `findByRole`.
     expect(
       await screen.findByRole("img", { name: /Días: Lunes, Martes, Jueves, Viernes/ }),
     ).toBeTruthy();
+    expect(await screen.findByRole("img", { name: /^Días: Miércoles$/ })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Fines" })).toBeTruthy();
   });
 
   it("eliminar pide confirmación y aclara que los días abiertos no cambian", async () => {

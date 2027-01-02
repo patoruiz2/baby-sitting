@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type {
   FilaPasoPlantilla,
   FilaRutina,
@@ -91,30 +91,41 @@ export function FormularioRutina({
   const [aviso, setAviso] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
+  // Días que esta rutina reclama de otra rutina y que todavía no se guardaron.
+  // Se aplican recién al guardar (ver `guardar`), así "Cancelar" no deja el día
+  // huérfano en la otra rutina (hallazgo de QA). No se renderizan —el aviso lo
+  // da `aviso`— y sólo se leen en handlers, así que viven en un ref.
+  const reclamos = useRef<Map<string, number[]>>(new Map());
 
-  /** Un día pertenece a lo sumo una rutina: si está ocupado, se reclama. */
-  async function alternarDia(dia: number) {
+  /** Un día pertenece a lo sumo una rutina: si está ocupado, se reclama.
+   *  El reclamo se guarda en `reclamos` (no se escribe hasta `guardar`), así
+   *  deseleccionar el día o cancelar el formulario lo descarta (hallazgo QA). */
+  function alternarDia(dia: number) {
     if (dias.includes(dia)) {
+      // Deseleccionar: sale de esta rutina y se cancela el reclamo pendiente
+      // de ese día (si lo había), para que no se aplique al guardar.
       setDias(dias.filter((d) => d !== dia));
+      for (const [otraId, diasReclamados] of [...reclamos.current.entries()]) {
+        if (diasReclamados.includes(dia)) {
+          const restantes = diasReclamados.filter((d) => d !== dia);
+          if (restantes.length === 0) reclamos.current.delete(otraId);
+          else reclamos.current.set(otraId, restantes);
+        }
+      }
+      setAviso(null);
       return;
     }
+    // Seleccionar: si otra rutina ocupa el día, se reclama (se aplica al
+    // guardar); si no, el día está libre y sólo se agrega.
     const otra = otrasRutinas.find(
       (r) => r.id !== rutina?.id && r.eliminado_en === null && r.dias_semana.includes(dia),
     );
     if (otra) {
-      try {
-        await modulo.actualizarRutina(
-          otra.id,
-          otra.nombre,
-          otra.dias_semana.filter((d) => d !== dia),
-        );
-        setAviso(
-          `${nombreDia(dia)} pasó de "${otra.nombre ?? "rutina sin nombre"}" a esta rutina.`,
-        );
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "No se pudieron cambiar los días.");
-        return;
-      }
+      const previos = reclamos.current.get(otra.id) ?? [];
+      reclamos.current.set(otra.id, [...previos, dia].sort((a, b) => a - b));
+      setAviso(
+        `${nombreDia(dia)} pasó de "${otra.nombre ?? "rutina sin nombre"}" a esta rutina.`,
+      );
     } else {
       setAviso(null);
     }
@@ -141,6 +152,24 @@ export function FormularioRutina({
     setGuardando(true);
     setError(null);
     try {
+      // Los días reclamados de otras rutinas se aplican acá (no al tocar el
+      // chip), así "Cancelar" no deja el día huérfano en la otra rutina. Cada
+      // reclamo toca una rutina distinta, así que van en paralelo; el resto del
+      // guardado espera a que todas aterricen antes de crear/editar la rutina.
+      const otrasPorId = new Map(otrasRutinas.map((r) => [r.id, r]));
+      await Promise.all(
+        [...reclamos.current.entries()].flatMap(([otraId, diasReclamados]) => {
+          const otra = otrasPorId.get(otraId);
+          if (!otra || otra.eliminado_en !== null) return [];
+          return [
+            modulo.actualizarRutina(
+              otra.id,
+              otra.nombre,
+              otra.dias_semana.filter((d) => !diasReclamados.includes(d)),
+            ),
+          ];
+        }),
+      );
       const nombreLimpio = nombre.trim() === "" ? null : nombre.trim();
       let rutinaId = rutina?.id ?? null;
       if (rutinaId) {
